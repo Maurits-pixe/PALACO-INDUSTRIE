@@ -95,6 +95,8 @@ jobs:
         run: node --test tests/postgres-pending-intent-continuity-v6.5.test.js
       - name: Verify signed independent admission of every intent and receipt succession v6.6
         run: node --test tests/postgres-pending-intent-admission-v6.6.test.js
+      - name: Inspect durable admission crash recovery and one-sided witness rollback v6.7
+        run: node --test tests/postgres-admission-recovery-v6.7.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
