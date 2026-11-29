@@ -2,8 +2,8 @@
 // v6.7 — durable reconciliation tickets for interrupted independent admission.
 // Inspection and append-only ticket admission only: no retry, signing, commit,
 // replay, release, deletion or automated transition across databases.
-const {createHash}=require('node:crypto');
-const {INTENTS}=require('./audit-transfer-pending-v6.4');
+const {createHash,createPublicKey,verify}=require('node:crypto');
+const {INTENTS,senderValid}=require('./audit-transfer-pending-v6.4');
 const {SELECT:ADMISSIONS,entryDigest,receiptDigest,admissionBytes}=
  require('./pending-intent-admission-v6.6');
 const {canonicalRow, nextDigest, ZERO}=require('./pending-intent-continuity-v6.5');
@@ -76,14 +76,16 @@ function createAdmissionRecoveryTicketWriter({namespace,query}={}){
 // is not authorization to mark a ticket settled. The caller must review.
 function createAdmissionRecoveryInspector({
  namespace,ticketQuery,intentQuery,admissionQuery,
- pinnedTicketProvider,pinnedAdmissionProvider
+ pinnedTicketProvider,pinnedAdmissionProvider,
+ senderRootProvider,witnessRootProvider
 }={}){
  if(!NS.test(namespace||'')||typeof ticketQuery!=='function'||
   typeof intentQuery!=='function'||typeof admissionQuery!=='function'||
   ticketQuery===intentQuery||ticketQuery===admissionQuery||
   intentQuery===admissionQuery||
   typeof pinnedTicketProvider!=='function'||
-  typeof pinnedAdmissionProvider!=='function')
+  typeof pinnedAdmissionProvider!=='function'||
+  typeof senderRootProvider!=='function'||typeof witnessRootProvider!=='function')
   throw new TypeError('Separate archives and independent high-watermark pins required');
  return Object.freeze({namespace,async inspect(signal){
   if(signal?.aborted)return denied('RECOVERY_INSPECTION_ABORTED');
@@ -126,6 +128,11 @@ function createAdmissionRecoveryInspector({
     seq<=priorSequence||created===null||
     !canonicalRow(intent)||t.intent_entry_digest!==entryDigest(intent))
     return denied('RECOVERY_TICKET_INTENT_MISMATCH');
+   let sender;
+   try{sender=await senderRootProvider(namespace,seq,signal);}
+   catch(_){return denied('RECOVERY_SENDER_TRUST_UNAVAILABLE');}
+   if(!senderValid(intent.handoff,intent.sender_signature,sender?.senderRoot))
+    return denied('RECOVERY_SENDER_SIGNATURE_INVALID');
    const ticket={schemaVersion:VERSION,namespace,ordinal,
     intentSequence:sequence,intentEntryDigest:t.intent_entry_digest,
     expectedPriorReceiptDigest:t.expected_prior_receipt_digest,
@@ -153,9 +160,25 @@ function createAdmissionRecoveryInspector({
      previousReceiptDigest:a.previous_receipt_digest,
      witnessId:a.witness_id,observedAtMs:time,authorization:'DENY',
      go13:'HOLD',purpose:'INDEPENDENT_INTENT_ADMISSION_NO_AUTHORITY'};
-    if(!admissionBytes(statement)||
+    const signed=admissionBytes(statement);
+    if(!signed||
      receiptDigest(statement,a.key_id,a.signature)!==a.receipt_digest)
      return denied('RECOVERY_ADMISSION_DIGEST_INVALID');
+    let witness;
+    try{witness=await witnessRootProvider(namespace,statement.witnessId,
+     a.key_id,signal);}
+    catch(_){return denied('RECOVERY_WITNESS_TRUST_UNAVAILABLE');}
+    if(!witness||witness.witnessId!==statement.witnessId||
+     witness.keyId!==a.key_id||witness.enabled!==true||
+     witness.revoked!==false||
+     typeof witness.publicKeyPem!=='string'||witness.publicKeyPem.length>4096)
+     return denied('RECOVERY_WITNESS_TRUST_INVALID');
+    try{
+     const key=createPublicKey(witness.publicKeyPem);
+     if(key.asymmetricKeyType!=='ed25519'||
+      !verify(null,signed,key,Buffer.from(a.signature,'base64')))
+      return denied('RECOVERY_WITNESS_SIGNATURE_INVALID');
+    }catch(_){return denied('RECOVERY_WITNESS_SIGNATURE_INVALID');}
     previousReceipt=a.receipt_digest;
     if(ordinal===admissionOrdinal)knownAdmissionPin=previousReceipt;
    }else if(t.expected_prior_receipt_digest!==previousReceipt){
