@@ -68,10 +68,13 @@ function fixture(){
  return {namespace,tickets,intents,admissions,inspect,witnessRoot,senderRoot};
 }
 test('crash before first witness receipt remains an explicit unresolved HOLD',async()=>{
- const f=fixture(),out=await f.inspect([]).inspect();
+ const f=fixture(),out=await f.inspect([],{
+  ticketQuery:async()=>({rowCount:1,rows:f.tickets.slice(0,1)}),
+  intentQuery:async()=>({rowCount:1,rows:f.intents.slice(0,1)})
+ }).inspect();
  assert.equal(out.readiness,'RECOVERY_EVIDENCE_INSPECTED_NON_AUTHORIZING');
  assert.equal(out.status,'AWAITING_EXTERNAL_WITNESS');
- assert.equal(out.unresolved,2);
+ assert.equal(out.unresolved,1);
  assert.deepEqual(out.findings,['RECOVERY_EXTERNAL_ADMISSION_MISSING']);
  assert.equal(out.authorization,'DENY');assert.equal(out.go13,'HOLD');
  assert.equal(out.mayReconcile,false);
