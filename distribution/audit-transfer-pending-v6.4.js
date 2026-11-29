@@ -153,9 +153,10 @@ function createPendingAuditTransferInspector({
     if(custody.namespace!==namespace||custody.sequence===undefined||
      custody.digest!==h.digest||custody.nonce!==h.nonce||
      custody.handoff_digest!==intent.handoff_digest||
-     JSON.stringify(custody.handoff)!==JSON.stringify(h)||
-     JSON.stringify(custody.sender_signature)!==
-      JSON.stringify(intent.sender_signature))
+     handoffDigest(custody.handoff)!==intent.handoff_digest||
+     custody.sender_signature?.algorithm!==intent.sender_signature?.algorithm||
+     custody.sender_signature?.keyId!==intent.sender_signature?.keyId||
+     custody.sender_signature?.signature!==intent.sender_signature?.signature)
      return denied('AUDIT_PENDING_RECEIPT_CONFLICT');
     const receipt=custody.recipient_receipt;
     const proof=verifySignedAuditCheckpointTransfer(
