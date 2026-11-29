@@ -93,6 +93,8 @@ jobs:
         run: node --test tests/postgres-audit-transfer-pending-v6.4.test.js
       - name: Verify separately signed pending-intent continuity against privileged source rollback v6.5
         run: node --test tests/postgres-pending-intent-continuity-v6.5.test.js
+      - name: Verify signed independent admission of every intent and receipt succession v6.6
+        run: node --test tests/postgres-pending-intent-admission-v6.6.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
