@@ -51,7 +51,23 @@ function createProofVerificationGateway({
   async handle(request,signal){
    const valid=validate(request,namespace),requestId=valid?request.requestId:null;
    const candidateDigest=valid?digest(request):null;
-   if(pending)return blocked('PROOF_GATEWAY_BUSY',requestId);
+   if(pending){
+    // v6.2: even rejected concurrent requests must reach the durable audit.
+    // Never let audit failure upgrade an already rejected operation.
+    let now;
+    try{
+     now=clock();
+     if(!Number.isSafeInteger(now)||now<0)throw Error('invalid time');
+     const ok=await auditAppend(Object.freeze({
+      schemaVersion:'palaco.distribution.proof-verification-audit.v1',
+      namespace,principalId,requestId,requestDigest:candidateDigest,
+      timestampMs:now,readiness:'BLOCKED',finding:'PROOF_GATEWAY_BUSY',
+      authorization:'DENY',go13:'HOLD'
+     }),signal);
+     if(ok!==true)return blocked('PROOF_GATEWAY_AUDIT_UNAVAILABLE',requestId);
+     return blocked('PROOF_GATEWAY_BUSY',requestId);
+    }catch(_){return blocked('PROOF_GATEWAY_AUDIT_UNAVAILABLE',requestId);}
+   }
    pending=1;
    let outcome=blocked('PROOF_GATEWAY_UNAVAILABLE',requestId),now;
    try{
