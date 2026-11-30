@@ -97,6 +97,8 @@ jobs:
         run: node --test tests/postgres-pending-intent-admission-v6.6.test.js
       - name: Inspect durable admission crash recovery and one-sided witness rollback v6.7
         run: node --test tests/postgres-admission-recovery-v6.7.test.js
+      - name: Verify atomic PostgreSQL intent-outbox admission and independent witness after restart v6.8
+        run: node --test tests/postgres-transactional-admission-outbox-v6.8.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
