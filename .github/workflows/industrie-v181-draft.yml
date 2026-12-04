@@ -1,9 +1,11 @@
-name: INDUSTRIE v181 DRAFT continuity
+name: INDUSTRIE v181-v182 DRAFT continuity
 on:
   pull_request:
     paths:
       - 'security/v181-dual-root-continuity.js'
+      - 'security/v182-durable-replay-claim.js'
       - 'tests/v181-dual-root-continuity.test.js'
+      - 'tests/v182-durable-replay-claim.test.js'
       - '.github/workflows/industrie-v181-draft.yml'
   workflow_dispatch:
 permissions:
@@ -21,5 +23,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run v181 security regression suite
-        run: node --test tests/v181-dual-root-continuity.test.js
+      - name: Run v181 and v182 security regression suites
+        run: node --test tests/v181-dual-root-continuity.test.js tests/v182-durable-replay-claim.test.js
