@@ -14,8 +14,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tests
+            security
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Run v181 security regression suite
         run: node --test tests/v181-dual-root-continuity.test.js
