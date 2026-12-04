@@ -79,9 +79,15 @@ function assertDbPath(filename) {
 function verifySignedHistory(filename, envelope, trustedPublicKey) {
   const snapshots = inspectEnvelope(envelope);
   let key;
-  try { key = createPublicKey(trustedPublicKey); }
-  catch { deny("trusted public key invalid"); }
-  if (key.asymmetricKeyType !== "ed25519") deny("Ed25519 public key required");
+  try {
+    // Node's createPublicKey() expects private-key input when given a
+    // KeyObject. Already-public KeyObjects must be used directly.
+    key = trustedPublicKey && trustedPublicKey.type === "public" ?
+      trustedPublicKey : createPublicKey(trustedPublicKey);
+  } catch { deny("trusted public key invalid"); }
+  if (key.type !== "public" || key.asymmetricKeyType !== "ed25519") {
+    deny("Ed25519 public key required");
+  }
   if (!verify(null, encodeHistory(snapshots), key, Buffer.from(envelope.signature, "base64"))) {
     deny("historical signature mismatch");
   }
