@@ -1,13 +1,15 @@
-name: INDUSTRIE v181-v183 DRAFT continuity
+name: INDUSTRIE v181-v184 DRAFT continuity
 on:
   pull_request:
     paths:
       - 'security/v181-dual-root-continuity.js'
       - 'security/v182-durable-replay-claim.js'
       - 'security/v183-transactional-replay-ledger.js'
+      - 'security/v184-recovery-integrity-audit.js'
       - 'tests/v181-dual-root-continuity.test.js'
       - 'tests/v182-durable-replay-claim.test.js'
       - 'tests/v183-transactional-replay-ledger.test.js'
+      - 'tests/v184-recovery-integrity-audit.test.js'
       - '.github/workflows/industrie-v181-draft.yml'
   workflow_dispatch:
 permissions:
@@ -25,5 +27,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run v181-v183 security regression suites
-        run: node --test tests/v181-dual-root-continuity.test.js tests/v182-durable-replay-claim.test.js tests/v183-transactional-replay-ledger.test.js
+      - name: Run v181-v184 security regression suites
+        run: node --test tests/v181-dual-root-continuity.test.js tests/v182-durable-replay-claim.test.js tests/v183-transactional-replay-ledger.test.js tests/v184-recovery-integrity-audit.test.js
