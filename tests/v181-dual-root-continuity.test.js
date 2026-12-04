@@ -107,3 +107,35 @@ test("v181 invalid trusted anchor rejected", () => {
   const { previous, current } = pair();
   denied(() => verifyHandoff(previous, current, "not-a-digest"), /trustedPreviousDigest/);
 });
+
+test("v181 dynamic state-root getter rejected before invocation", () => {
+  const { current } = pair();
+  let called = 0;
+  Object.defineProperty(current, "stateRoot", {
+    enumerable: true, configurable: true,
+    get() { called++; return called % 2 ? ROOT_C : ROOT_A; }
+  });
+  denied(() => verifySnapshot(current), /accessors are forbidden/);
+  assert.equal(called, 0);
+});
+test("v181 digest getter rejected before invocation", () => {
+  const { current } = pair();
+  let called = 0;
+  const digest = current.digest;
+  Object.defineProperty(current, "digest", {
+    enumerable: true, configurable: true,
+    get() { called++; return digest; }
+  });
+  denied(() => verifySnapshot(current), /accessors are forbidden/);
+  assert.equal(called, 0);
+});
+test("v181 sequence setter rejected", () => {
+  const { current } = pair();
+  let value = current.sequence;
+  Object.defineProperty(current, "sequence", {
+    enumerable: true, configurable: true,
+    get() { return value; },
+    set(next) { value = next; }
+  });
+  denied(() => verifySnapshot(current), /accessors are forbidden/);
+});
