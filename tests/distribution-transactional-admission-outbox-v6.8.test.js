@@ -133,3 +133,17 @@ test('revocation, forged receipt and split pin cannot auto-settle',async()=>{
    ...f.signedRow,signature:'A'.repeat(86)+'==' }]})}
  ])assert.equal((await f.inspect(mods).inspect()).readiness,'BLOCKED');
 });
+
+test('v6.9 ambiguous commit error never claims rollback or retries',async()=>{
+ const f=fixture();let calls=0;
+ const writer=createTransactionalAdmissionOutboxWriter({
+  namespace:f.namespace,senderRootProvider:async()=>({senderRoot:f.senderRoot}),
+  atomicQuery:async()=>{calls++;throw Error('connection lost after possible commit');}
+ });
+ const r=await writer.admit(f.intent,{ordinal:1,
+  expectedPriorReceiptDigest:ZERO,createdAtMs:1200});
+ assert.equal(r.readiness,'BLOCKED');
+ assert.ok(r.findings.includes('OUTBOX_COMMIT_UNCONFIRMED'));
+ assert.equal(r.authorization,'DENY');assert.equal(r.go13,'HOLD');
+ assert.equal(calls,1);
+});
