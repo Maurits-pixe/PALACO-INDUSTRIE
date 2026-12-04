@@ -1,0 +1,21 @@
+name: INDUSTRIE v181 DRAFT continuity
+on:
+  pull_request:
+    paths:
+      - 'security/v181-dual-root-continuity.js'
+      - 'tests/v181-dual-root-continuity.test.js'
+      - '.github/workflows/industrie-v181-draft.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  continuity-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run v181 security regression suite
+        run: node --test tests/v181-dual-root-continuity.test.js
