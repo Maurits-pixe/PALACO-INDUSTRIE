@@ -73,7 +73,7 @@ function createTransactionalAdmissionOutboxWriter({
      JSON.stringify(intent.handoff),JSON.stringify(intent.senderSignature),
      ordinal,hash,ticketHash,expectedPriorReceiptDigest,createdAtMs
     ],signal});
-   }catch(_){return denied('OUTBOX_TRANSACTION_ROLLED_BACK_OR_REPLAY');}
+   }catch(_){return denied('OUTBOX_COMMIT_UNCONFIRMED');}
    if(signal?.aborted||result?.rowCount!==1||
     result.rows?.length!==1||
     integer(result.rows[0].out_ordinal,1)!==ordinal||
