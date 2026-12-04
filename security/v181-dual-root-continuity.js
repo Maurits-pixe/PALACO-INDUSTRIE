@@ -24,6 +24,14 @@ function assertSnapshot(snapshot) {
       FIELDS.some((key) => !Object.prototype.hasOwnProperty.call(snapshot, key))) {
     throw new TypeError("snapshot fields must match the v181 contract exactly");
   }
+  // Require ordinary own data descriptors: getters/setters can change the
+  // observed root, sequence, or digest between validation and hashing.
+  for (const key of FIELDS) {
+    const descriptor = Object.getOwnPropertyDescriptor(snapshot, key);
+    if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new TypeError("DENY: snapshot accessors are forbidden");
+    }
+  }
   if (!Number.isSafeInteger(snapshot.sequence) || snapshot.sequence < 0) {
     throw new TypeError("sequence must be a nonnegative safe integer");
   }
