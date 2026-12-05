@@ -3,8 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {generateKeyPairSync,sign,createHash}=require('node:crypto');
 const {observationBytes}=require('../distribution/commit-outcome-verification-v7.0');
 const {SELECT,snapshot,checkpointBytes}=require('../distribution/commit-challenge-checkpoint-v7.2');
-const {CONSUME}=require('../distribution/commit-challenge-v7.1');
-const {LOCK,createAtomicCheckpointGate}=require('../distribution/atomic-checkpoint-consumption-v7.3');
+const {LOCK,CONSUME,createAtomicCheckpointGate}=require('../distribution/atomic-checkpoint-consumption-v7.3');
 function fixture(mode){
  const target={namespace:'palaco.test',ordinal:1,intentSequence:2,ticketDigest:'a'.repeat(64),intentEntryDigest:'b'.repeat(64),challenge:'c'.repeat(64)};
  const bytes=observationBytes(target),binding=createHash('sha256').update(bytes).digest('hex');
@@ -18,7 +17,7 @@ function fixture(mode){
  const client={async query(sql,values){
   calls.push(sql);
   if(sql===SELECT){const r=mode==='rollback'?[]:rows;return {rows:r,rowCount:r.length};}
-  if(sql===CONSUME){assert.deepEqual(values,[target.challenge,binding]);return mode==='replay'?{rows:[],rowCount:0}:{rows:[{challenge:target.challenge,binding}],rowCount:1};}
+  if(sql===CONSUME){assert.deepEqual(values.slice(0,4),[target.challenge,binding,pin.digest,pin.revision]);assert.match(values[4],/^[a-f0-9]{64}$/);return mode==='replay'?{rows:[],rowCount:0}:{rows:[{challenge:target.challenge,binding}],rowCount:1};}
   if(sql==='COMMIT'&&mode==='lost')throw Error('connection lost');
   return {};
  },release(discard){released.push(discard);}};
