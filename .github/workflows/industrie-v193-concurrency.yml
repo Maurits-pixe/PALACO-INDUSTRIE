@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v200 durable recipient nonce and acceptance regressions
+name: PALACO INDUSTRIE v192-v201 recipient nonce concurrency and snapshot continuity regressions
 
 on:
   push:
@@ -14,6 +14,7 @@ on:
       - "security/v198-*"
       - "security/v199-*"
       - "security/v200-*"
+      - "security/v201-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -23,7 +24,9 @@ on:
       - "tests/v198-*"
       - "tests/v199-*"
       - "tests/v200-*"
+      - "tests/v201-*"
       - "tests/fixtures/v193-*"
+      - "tests/fixtures/v201-*"
       - ".github/workflows/industrie-v193-concurrency.yml"
   workflow_dispatch:
 
@@ -68,3 +71,5 @@ jobs:
         run: node --test tests/v199-inclusion-and-acceptance.test.js
       - name: v200 durable one-time recipient nonce regressions
         run: node --test tests/v200-durable-recipient-nonce.test.js
+      - name: v201 multiprocess anti-replay and snapshot succession regressions
+        run: node --test tests/v201-nonce-concurrency-snapshot.test.js
