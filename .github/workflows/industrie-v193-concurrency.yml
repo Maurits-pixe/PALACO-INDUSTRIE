@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v193 isolated concurrency regressions
+name: PALACO INDUSTRIE v192-v194 concurrency and signed checkpoint regressions
 
 on:
   push:
@@ -7,8 +7,10 @@ on:
   pull_request:
     paths:
       - "security/v192-*"
+      - "security/v194-*"
       - "tests/v192-*"
       - "tests/v193-*"
+      - "tests/v194-*"
       - "tests/fixtures/v193-*"
       - ".github/workflows/industrie-v193-concurrency.yml"
   workflow_dispatch:
@@ -40,3 +42,5 @@ jobs:
         run: node --test tests/v192-concurrency-assurance.test.js
       - name: v193 concurrent process and interrupted transaction tests
         run: node --test tests/v193-multiprocess-concurrency.test.js
+      - name: v194 signed checkpoint verification and revocation tests
+        run: node --test tests/v194-signed-external-checkpoint.test.js
