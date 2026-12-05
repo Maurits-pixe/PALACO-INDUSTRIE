@@ -149,8 +149,8 @@ function forbiddenKeys(v){
  * terminal digests are mandatory. Never derive them from this SQLite database.
  * This verifies cryptographic consistency, NOT actual network publication.
  */
-function verifyArchiveHandoff(filename,archiveId,forensicFile,recoveryFile,
- checkpoints,witnessPins,externalCheckpointTip,externalArchiveHead){
+function auditArchiveEvidence(filename,archiveId,forensicFile,recoveryFile,
+ checkpoints,externalArchiveHead){
  digest(externalArchiveHead);
  const file=filePath(filename),forensic=filePath(forensicFile),recovery=filePath(recoveryFile);
  if(new Set([file,forensic,recovery]).size!==3)deny("receipt and evidence files must differ");
@@ -200,17 +200,27 @@ function verifyArchiveHandoff(filename,archiveId,forensicFile,recoveryFile,
   if(heads[0].digest!==prior||externalArchiveHead!==prior){
    deny("externally authenticated durable archive head mismatch");
   }
-  const signed=verifyCheckpointChain(checkpoints,archiveId,witnessPins,
-   externalCheckpointTip,forbiddenKeys(previous));
+  const forbiddenFingerprints=forbiddenKeys(previous);
   db.exec("COMMIT");begun=false;
-  return Object.freeze({verdict:"INDEPENDENT_DURABLE_EXTERNAL_RECEIPT_HANDOFF_ONLY",
-   snapshotsChecked:rows.length,checkpointsChecked:signed.checkpointsChecked,
-   receiptsChecked:final.receiptsChecked,signaturesChecked:final.signaturesChecked,
-   archiveDigest:prior,checkpointDigest:signed.digest});
+  return Object.freeze({verdict:"UNSIGNED_DURABLE_RECEIPT_ARCHIVE_EVIDENCE_MATCH_ONLY",
+   snapshotsChecked:rows.length,receiptsChecked:final.receiptsChecked,
+   signaturesChecked:final.signaturesChecked,archiveDigest:prior,
+   forbiddenFingerprints:Object.freeze(forbiddenFingerprints)});
  }finally{
   if(begun){try{db.exec("ROLLBACK");}catch{}}
   db.close();
  }
 }
+function verifyArchiveHandoff(filename,archiveId,forensicFile,recoveryFile,
+ checkpoints,witnessPins,externalCheckpointTip,externalArchiveHead){
+ const archive=auditArchiveEvidence(filename,archiveId,forensicFile,recoveryFile,
+  checkpoints,externalArchiveHead);
+ const signed=verifyCheckpointChain(checkpoints,archiveId,witnessPins,
+  externalCheckpointTip,archive.forbiddenFingerprints);
+ return Object.freeze({verdict:"INDEPENDENT_DURABLE_EXTERNAL_RECEIPT_HANDOFF_ONLY",
+  snapshotsChecked:archive.snapshotsChecked,checkpointsChecked:signed.checkpointsChecked,
+  receiptsChecked:archive.receiptsChecked,signaturesChecked:archive.signaturesChecked,
+  archiveDigest:archive.archiveDigest,checkpointDigest:signed.digest});
+}
 module.exports={DOMAIN,checkpointGenesis,checkpointPayload,checkpointDigest,
- verifyCheckpointChain,verifyArchiveHandoff};
+ verifyCheckpointChain,verifyArchiveHandoff,auditArchiveEvidence};
