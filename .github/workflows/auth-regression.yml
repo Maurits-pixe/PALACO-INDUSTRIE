@@ -105,6 +105,8 @@ jobs:
         run: node --test tests/postgres-commit-challenge-proof-v7.5.test.js
       - name: Verify atomic forensic dossier persistence v7.7
         run: node --test tests/postgres-commit-challenge-dossier-v7.7.test.js
+      - name: Verify concurrent forensic checkpoint succession v8.2
+        run: node --test tests/postgres-forensic-succession-v8.2.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
