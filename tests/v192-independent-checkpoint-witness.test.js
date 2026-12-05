@@ -114,7 +114,7 @@ test("v192 refuses checkpoint that contradicts local register head",t=>{
 });
 test("v192 refuses modified local register digest even with pinned signed genesis",t=>{
   const f=setup(),db=ready(t);
-  db.db.prepare("UPDATE v191_head SET digest=? WHERE id=1").run(A);
+  db.db.db.prepare("UPDATE v191_head SET digest=? WHERE id=1").run(A);
   assert.throws(()=>verifyCheckpointAgainstRegistry(db.file,RID,[f.initial],f.pins,
     checkpointHash(f.initial)),/persisted register head mismatch/);
 });
