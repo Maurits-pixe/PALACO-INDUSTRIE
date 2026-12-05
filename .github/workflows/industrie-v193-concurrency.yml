@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v197 concurrency publication and witness continuity regressions
+name: PALACO INDUSTRIE v192-v198 signed publication and durable conflict regressions
 
 on:
   push:
@@ -11,12 +11,14 @@ on:
       - "security/v195-*"
       - "security/v196-*"
       - "security/v197-*"
+      - "security/v198-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
       - "tests/v195-*"
       - "tests/v196-*"
       - "tests/v197-*"
+      - "tests/v198-*"
       - "tests/fixtures/v193-*"
       - ".github/workflows/industrie-v193-concurrency.yml"
   workflow_dispatch:
@@ -56,3 +58,5 @@ jobs:
         run: node --test tests/v196-independent-publication.test.js
       - name: v197 witness receipt continuity and gossip evidence tests
         run: node --test tests/v197-witness-receipt-continuity.test.js
+      - name: v198 durable conflict and independent handoff regressions
+        run: node --test tests/v198-durable-conflict-handoff.test.js
