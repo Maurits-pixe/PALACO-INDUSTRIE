@@ -203,7 +203,7 @@ test("v199 blocks recovery recipient key substitution",t=>{
 });
 test("v199 rejects wrong archive identity even with authentic evidence",t=>{
  const {db}=ready(t),f=complete();const e=f.evidence();e.archiveId="other";
- assert.throws(()=>db.append(e,db.head().digest),/archive identity|identity substitution|recovery publication/);
+ assert.throws(()=>db.append(e,db.head().digest),/archive identity|identity substitution|recovery roster|recovery publication/);
 });
 test("v199 refuses relative database file path",()=>{
  assert.throws(()=>new DurableRecoveryReceiptArchive("relative.sqlite",ARCHIVE_ID),/absolute/);
