@@ -113,6 +113,8 @@ jobs:
         run: node --test tests/postgres-forensic-succession-attestation-v8.6.test.js
       - name: Verify end-to-end attestation replay and concurrency v9.0
         run: node --test tests/postgres-attestation-end-to-end-v9.0.test.js
+      - name: Verify atomic attestation archive rollback and readback v9.4
+        run: node --test tests/postgres-attestation-archive-v9.4.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
