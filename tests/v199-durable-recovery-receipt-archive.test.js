@@ -77,7 +77,7 @@ function handoff(f,publications=[f.p0,f.p1]){
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {genesis:archiveGenesis,DurableRecoveryReceiptArchive}=
  require("../security/v199-durable-recovery-receipt-archive");
-const ARCHIVE_ID="palaco-v199";
+const ARCHIVE_ID=ARCHIVE;
 function ready(t){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"palaco-v199-"));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
