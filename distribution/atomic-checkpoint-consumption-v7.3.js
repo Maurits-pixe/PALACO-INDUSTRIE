@@ -5,7 +5,7 @@ const {createHash}=require('node:crypto');
 const {observationBytes,assessCommitOutcome}=require('./commit-outcome-verification-v7.0');
 const {SELECT,inspectCheckpoint}=require('./commit-challenge-checkpoint-v7.2');
 const {CONSUME}=require('./commit-challenge-v7.1');
-const LOCK='LOCK TABLE palaco_commit_challenge.issued, palaco_commit_challenge.consumed IN SHARE ROW EXCLUSIVE MODE';
+const LOCK='SELECT palaco_commit_challenge.lock_for_gate()';
 const result=status=>Object.freeze({status,authorization:'DENY',go13:'HOLD',mayRetry:false,mayRestore:false,mayAdvance:false,mayPublish:false,mayInstall:false,maySynchronize:false,mayReconcile:false});
 function createAtomicCheckpointGate({registryId,connect,checkpointProvider,rootProvider}={}){
  if(typeof registryId!=='string'||typeof connect!=='function'||typeof checkpointProvider!=='function'||typeof rootProvider!=='function')throw new TypeError('Dedicated transaction and independent trust required');
