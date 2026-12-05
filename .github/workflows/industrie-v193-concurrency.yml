@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v201 recipient nonce concurrency and snapshot continuity regressions
+name: PALACO INDUSTRIE v192-v202 nonce publication and reconciliation regressions
 
 on:
   push:
@@ -15,6 +15,7 @@ on:
       - "security/v199-*"
       - "security/v200-*"
       - "security/v201-*"
+      - "security/v202-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -25,6 +26,7 @@ on:
       - "tests/v199-*"
       - "tests/v200-*"
       - "tests/v201-*"
+      - "tests/v202-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - ".github/workflows/industrie-v193-concurrency.yml"
@@ -73,3 +75,5 @@ jobs:
         run: node --test tests/v200-durable-recipient-nonce.test.js
       - name: v201 multiprocess anti-replay and snapshot succession regressions
         run: node --test tests/v201-nonce-concurrency-snapshot.test.js
+      - name: v202 mandatory pending publication reconciliation tests
+        run: node --test tests/v202-mandatory-snapshot-gate.test.js
