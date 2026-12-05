@@ -103,7 +103,7 @@ class ReviewArchive{
     .get(r.request_id);
    if(!review||review.review_digest!==r.review_digest)deny("archived review missing or replaced");
    const parsed=JSON.parse(review.review_json),receipts=JSON.parse(review.reviewer_receipts_json);
-   if(sha(reviewBytes(parsed))!==r.review_digest||
+   if(createHash("sha256").update(reviewBytes(parsed)).digest("hex")!==r.review_digest||
       sha(receipts)!==r.receipt_digest)deny("archived review bytes mutated");
    verifyReview(parsed,receipts,reviewerTrust);
    const recomputed=link(this.registerId,r.sequence,r.predecessor,r.request_id,r.review_digest,r.receipt_digest);
