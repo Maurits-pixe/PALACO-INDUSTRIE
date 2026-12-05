@@ -963,3 +963,127 @@ test("v216 rejects changed historical durable archive evidence",t=>{
  x.db.db.prepare("UPDATE v214_snapshots SET evidence_json='{}' WHERE sequence=1").run();
  assert.throws(()=>x.check(),/historical SHA-256 chain corrupted/);
 });
+
+
+const {detectHistoricalWitnessSplitView}=require("../security/v217-historical-witness-split-view-quarantine");
+const {genesis:incident217Genesis,DurableSplitViewIncidentRegister}=
+ require("../security/v217-durable-split-view-incident-register");
+function view217(f){
+ return {filename:f.file,archiveId:ARCHIVE_ID,
+  forensicFile:f.f.x.f.x.file,recoveryFile:f.f.x.f.x.f.x.file,
+  handoffs:f.handoffs,history:f.history,initialPins:f.witnessPins,
+  externalRosterTip:f.rosterTip,externalCheckpointTip:f.checkpointTip,
+  externalArchiveHead:f.head};
+}
+function conflict217(t){
+ const left=rotated216(t),right=rotated216(t);
+ const evidence={left:view217(left),right:view217(right)};
+ return {left,right,evidence};
+}
+function incident217(t){
+ const f=conflict217(t),file=path.join(path.dirname(f.left.file),"incidents-v217.sqlite");
+ const db=new DurableSplitViewIncidentRegister(file,ARCHIVE_ID);
+ t.after(()=>{try{db.close();}catch{}});
+ db.bootstrap(incident217Genesis(ARCHIVE_ID));
+ return {...f,file,db};
+}
+test("v217 returns no conflict for identical independently verified historical view",t=>{
+ const x=rotated216(t),view=view217(x),r=detectHistoricalWitnessSplitView(view,view);
+ assert.equal(r.verdict,"NO_HISTORICAL_WITNESS_CONFLICT_ONLY");
+ assert.equal(r.divergentRosterEpoch,null);
+ assert.equal(r.divergentCheckpointSequence,null);
+ assert.equal(r.releaseAllowed,false);
+});
+test("v217 quarantines valid but conflicting historical witnessed archives",t=>{
+ const {evidence}=conflict217(t),r=detectHistoricalWitnessSplitView(evidence.left,evidence.right);
+ assert.equal(r.verdict,"HISTORICAL_WITNESS_SPLIT_VIEW_QUARANTINED");
+ assert.equal(r.divergentRosterEpoch,0);
+ assert.equal(r.divergentCheckpointSequence,1);
+ assert.equal(r.authorization,"DENY");assert.equal(r.releaseAllowed,false);
+});
+test("v217 incident digest is stable under reversed evidence-view order",t=>{
+ const {evidence}=conflict217(t);
+ const a=detectHistoricalWitnessSplitView(evidence.left,evidence.right);
+ const b=detectHistoricalWitnessSplitView(evidence.right,evidence.left);
+ assert.equal(a.incidentDigest,b.incidentDigest);
+});
+test("v217 refuses forged off-host roster anchor before comparison",t=>{
+ const {evidence}=conflict217(t);evidence.right.externalRosterTip=Z;
+ assert.throws(()=>detectHistoricalWitnessSplitView(evidence.left,evidence.right),
+  /external witness roster tip mismatch/);
+});
+test("v217 refuses forged checkpoint anchor before comparison",t=>{
+ const {evidence}=conflict217(t);evidence.right.externalCheckpointTip=Z;
+ assert.throws(()=>detectHistoricalWitnessSplitView(evidence.left,evidence.right),
+  /external historical receipt checkpoint tip mismatch/);
+});
+test("v217 refuses modified stored receipt evidence before comparison",t=>{
+ const {left,evidence}=conflict217(t);
+ left.db.db.prepare("UPDATE v214_snapshots SET evidence_json='{}' WHERE sequence=1").run();
+ assert.throws(()=>detectHistoricalWitnessSplitView(evidence.left,evidence.right),
+  /historical SHA-256 chain corrupted/);
+});
+test("v217 rejects accessor injection before invoking it",t=>{
+ const {evidence}=conflict217(t);let calls=0;
+ Object.defineProperty(evidence.right,"archiveId",{enumerable:true,get(){calls++;return ARCHIVE_ID;}});
+ assert.throws(()=>detectHistoricalWitnessSplitView(evidence.left,evidence.right),
+  /split-view accessors forbidden/);
+ assert.equal(calls,0);
+});
+test("v217 prevents approval field from being injected into evidence",t=>{
+ const {evidence}=conflict217(t);evidence.left.authorize="GO13";
+ assert.throws(()=>detectHistoricalWitnessSplitView(evidence.left,evidence.right),
+  /invalid split-view evidence shape/);
+});
+test("v217 persists quarantined independently validated incident and audits after reopening",t=>{
+ const {evidence,db,file}=incident217(t);
+ const stored=db.append(evidence,db.head().digest);
+ assert.equal(stored.verdict,"SPLIT_VIEW_INCIDENT_QUARANTINED_ONLY");
+ db.close();
+ const reopened=new DurableSplitViewIncidentRegister(file,ARCHIVE_ID);
+ t.after(()=>reopened.close());
+ const report=reopened.audit(stored.digest);
+ assert.equal(report.incidentsChecked,1);
+ assert.equal(report.releaseAllowed,false);
+});
+test("v217 refuses duplicate recorded conflict replay",t=>{
+ const {evidence,db}=incident217(t);
+ const first=db.append(evidence,db.head().digest);
+ assert.throws(()=>db.append(evidence,first.digest),/duplicate incident replay/);
+ assert.equal(db.audit(first.digest).incidentsChecked,1);
+});
+test("v217 refuses stale external incident CAS head",t=>{
+ const {evidence,db}=incident217(t);
+ db.append(evidence,db.head().digest);
+ assert.throws(()=>db.append(evidence,incident217Genesis(ARCHIVE_ID)),
+  /stale independently authenticated incident head/);
+});
+test("v217 rejects non-conflicting history as an incident",t=>{
+ const {left,db}=incident217(t),v=view217(left);
+ assert.throws(()=>db.append({left:v,right:v},db.head().digest),
+  /nonconflicting or wrong-archive incident cannot be recorded/);
+});
+test("v217 audit rejects truncated incident archive",t=>{
+ const {evidence,db}=incident217(t);
+ const first=db.append(evidence,db.head().digest);
+ db.db.prepare("DELETE FROM v217_incidents WHERE sequence=1").run();
+ assert.throws(()=>db.audit(first.digest),/incident truncation or surplus detected/);
+});
+test("v217 audit rejects tampered incident proof bytes",t=>{
+ const {evidence,db}=incident217(t);
+ const first=db.append(evidence,db.head().digest);
+ db.db.prepare("UPDATE v217_incidents SET evidence_json='{}' WHERE sequence=1").run();
+ assert.throws(()=>db.audit(first.digest),/historical incident chain corrupted/);
+});
+test("v217 audit rejects altered incident head",t=>{
+ const {evidence,db}=incident217(t);
+ const first=db.append(evidence,db.head().digest);
+ db.db.prepare("UPDATE v217_head SET digest=? WHERE id=1").run(Z);
+ assert.throws(()=>db.audit(first.digest),/external incident archive head mismatch/);
+});
+test("v217 rejects unknown externally authenticated incident head",t=>{
+ const {evidence,db}=incident217(t);
+ const first=db.append(evidence,db.head().digest);
+ assert.throws(()=>db.audit(Z),/external incident archive head mismatch/);
+ assert.equal(db.audit(first.digest).incidentsChecked,1);
+});
