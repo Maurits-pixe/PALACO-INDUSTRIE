@@ -186,7 +186,9 @@ function verifyArchiveHandoff(filename,archiveId,forensicFile,recoveryFile,
    if(proof.receiptsChecked!==row.receipts_count)deny("historical receipt count mismatch");
    if(previous)immutableExtension(previous,raw);
    const cp=checkpoints[i];
-   if(!cp||cp.record.sequence!==row.sequence||
+   exact(cp,["record","signatures"]);
+   checkpointPayload(cp.record);
+   if(cp.record.sequence!==row.sequence||
     cp.record.archiveDigest!==row.digest||cp.record.evidenceDigest!==row.evidence_digest||
     cp.record.externalReceiptTip!==proof.receiptDigest||
     cp.record.receiptsChecked!==proof.receiptsChecked||
