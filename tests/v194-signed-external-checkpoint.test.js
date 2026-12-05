@@ -45,7 +45,7 @@ test("v194 prevents signature-domain confusion",()=>{
  assert.throws(()=>verifyCheckpoint(cp,m.trust),/domain/);
 });
 test("v194 denies tampered head after signatures",()=>{
- const m=material(),cp=m.signed();cp.headDigest=A;
+ const m=material(),cp=m.signed({...m.checkpoint,sequence:1});cp.headDigest=A;
  assert.throws(()=>verifyCheckpoint(cp,m.trust),/signature mismatch/);
 });
 test("v194 denies tampered epoch after signatures",()=>{
