@@ -648,3 +648,93 @@ test("v213 refuses forged external branch tip before split-view comparison",t=>{
  assert.throws(()=>detectExternalReceiptSplitView(left.view(),view),
   /external historical receipt terminal anchor mismatch/);
 });
+
+
+const {genesis:receipt214Genesis,DurableExternalRecoveryReceiptArchive}=
+ require("../security/v214-durable-external-recovery-receipt-archive");
+function ready214(t){
+ const f=external213(t,1),file=path.join(path.dirname(f.x.file),"external-v214.sqlite");
+ const db=new DurableExternalRecoveryReceiptArchive(file,ARCHIVE_ID,f.x.file,f.x.f.x.file);
+ t.after(()=>{try{db.close();}catch{}});
+ db.bootstrap(receipt214Genesis(ARCHIVE_ID));
+ function extend(){
+  const sequence=f.entries.length+1,record={domain:V213,archiveId:ARCHIVE_ID,sequence,
+   reportDigest:f.reportHash,archiveDigest:f.report.archiveDigest,
+   checkpointDigest:f.report.checkpointDigest,rosterDigest:f.report.rosterDigest,
+   publicationsChecked:f.report.publicationsChecked,
+   previousReceiptDigest:receipt213Digest(f.entries.at(-1))};
+  const receipts=[{recipientId:"receiverA",signature:sign(null,
+   receipt213Payload(record,"receiverA"),f.a.privateKey).toString("base64")},
+   {recipientId:"receiverB",signature:sign(null,
+   receipt213Payload(record,"receiverB"),f.b.privateKey).toString("base64")}];
+  f.entries.push({record,receipts});f.tip=receipt213Digest(f.entries.at(-1));
+ }
+ return {f,db,file,extend};
+}
+test("v214 durable external receipt archive reopens and independently audits",t=>{
+ const {f,db,file,extend}=ready214(t),first=db.append(f.view(),db.head().digest);
+ extend();
+ const second=db.append(f.view(),first.digest);
+ assert.equal(db.audit(second.digest).receiptsChecked,2);
+ db.close();
+ const reopened=new DurableExternalRecoveryReceiptArchive(file,ARCHIVE_ID,f.x.file,f.x.f.x.file);
+ t.after(()=>reopened.close());
+ assert.equal(reopened.audit(second.digest).snapshotsChecked,2);
+ assert.equal(reopened.audit(second.digest).signaturesChecked,4);
+});
+test("v214 refuses duplicate replay and stale compare-and-swap head",t=>{
+ const {f,db}=ready214(t),first=db.append(f.view(),db.head().digest);
+ assert.throws(()=>db.append(f.view(),first.digest),/not strictly extended/);
+ assert.throws(()=>db.append(f.view(),receipt214Genesis(ARCHIVE_ID)),/stale external receipt archive predecessor/);
+});
+test("v214 refuses rewritten historical receipts",t=>{
+ const {f,db,extend}=ready214(t);
+ const first=db.append(f.view(),db.head().digest);
+ extend();
+ f.entries[0].receipts[0].signature=f.entries[1].receipts[0].signature;
+ assert.throws(()=>db.append(f.view(),first.digest),/signature mismatch/);
+});
+test("v214 rejects incorrect independently authenticated archive head",t=>{
+ const {f,db}=ready214(t);const first=db.append(f.view(),db.head().digest);
+ assert.throws(()=>db.audit(Z),/external receipt archive head mismatch/);
+ assert.equal(db.audit(first.digest).snapshotsChecked,1);
+});
+test("v214 detects mutated persisted evidence after reopen",t=>{
+ const {f,db}=ready214(t);const first=db.append(f.view(),db.head().digest);
+ db.db.prepare("UPDATE v214_snapshots SET evidence_json='{}' WHERE sequence=1").run();
+ assert.throws(()=>db.audit(first.digest),/historical external receipt chain corrupted/);
+});
+test("v214 detects deletion of committed receipt snapshot",t=>{
+ const {f,db}=ready214(t);const first=db.append(f.view(),db.head().digest);
+ db.db.prepare("DELETE FROM v214_snapshots WHERE sequence=1").run();
+ assert.throws(()=>db.audit(first.digest),/missing or surplus external receipt snapshots/);
+});
+test("v214 rejects tampered persisted count even if external head is unchanged",t=>{
+ const {f,db}=ready214(t);const first=db.append(f.view(),db.head().digest);
+ db.db.prepare("UPDATE v214_snapshots SET receipts_count=99 WHERE sequence=1").run();
+ assert.throws(()=>db.audit(first.digest),/historical external receipt chain corrupted/);
+});
+test("v214 detects tampered local head against separate external head",t=>{
+ const {f,db}=ready214(t);const first=db.append(f.view(),db.head().digest);
+ db.db.prepare("UPDATE v214_head SET digest=? WHERE id=1").run(Z);
+ assert.throws(()=>db.audit(first.digest),/external receipt archive head mismatch/);
+});
+test("v214 refuses duplicate archive bootstrap",t=>{
+ const {db}=ready214(t);
+ assert.throws(()=>db.bootstrap(receipt214Genesis(ARCHIVE_ID)),/already bootstrapped/);
+});
+test("v214 rejects malformed external genesis",t=>{
+ const {db}=ready214(t);
+ assert.throws(()=>db.bootstrap(Z),/external genesis mismatch/);
+});
+test("v214 rejects forged evidence accessor before calling it",t=>{
+ const {f,db}=ready214(t),view=f.view();let called=0;
+ Object.defineProperty(view,"receipts",{enumerable:true,get(){called++;return f.entries;}});
+ assert.throws(()=>db.append(view,db.head().digest),/v214 accessor forbidden/);
+ assert.equal(called,0);
+});
+test("v214 refuses unsigned or incomplete evidence in append",t=>{
+ const {f,db}=ready214(t),view=f.view();
+ view.receipts[0].receipts.pop();
+ assert.throws(()=>db.append(view,db.head().digest),/two independently signed external receipts required/);
+});
