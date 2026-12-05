@@ -345,7 +345,8 @@ function rotated207(t,rotate=true){
 
 const {DOMAIN:V208,genesis:publicationGenesis208,reportDigest:report208Digest,
  publicationPayload:publication208Payload,signerPayload:publication208SignerPayload,
- publicationDigest:publication208Digest,verifyForensicPublications}=
+ publicationDigest:publication208Digest,verifyForensicPublications,
+ detectForensicPublicationSplitView}=
  require("../security/v208-independent-forensic-publication");
 function publication208Fixture(t,count=2){
  const x=rotated207(t),a=createKeys(),b=createKeys(),rogue=createKeys();
@@ -473,4 +474,28 @@ test("v208 rejects accessor injection without invoking supplied getter",t=>{
 test("v208 refuses authorization claims in signed publication record",t=>{
  const f=publication208Fixture(t);f.entries[0].record.authorize="GO13";
  assert.throws(()=>f.check(),/invalid publication attestation shape/);
+});
+
+function publicationView(f){
+ return {filename:f.x.file,archiveId:ARCHIVE_ID,recoveryFile:f.x.f.x.file,
+  handoffs:f.x.handoffs,history:f.x.history,initialWitnessPins:f.x.initialPins,
+  externalRosterTip:f.x.rosterTip,externalHandoffTip:f.x.checkpointTip,
+  externalArchiveHead:f.x.second.digest,publications:f.entries,
+  publisherPins:f.publisherPins,externalPublicationTip:f.tip};
+}
+test("v208 confirms consistent independently verified publication views",t=>{
+ const f=publication208Fixture(t),r=detectForensicPublicationSplitView(
+  publicationView(f),publicationView(f));
+ assert.equal(r.verdict,"NO_FORENSIC_PUBLICATION_CONFLICT_ONLY");
+});
+test("v208 detects divergent independently authenticated forensic archive views",t=>{
+ const left=publication208Fixture(t),right=publication208Fixture(t);
+ const r=detectForensicPublicationSplitView(publicationView(left),publicationView(right));
+ assert.equal(r.verdict,"FORENSIC_PUBLICATION_SPLIT_VIEW_DETECTED");
+});
+test("v208 rejects forged terminal anchors before split-view comparisons",t=>{
+ const left=publication208Fixture(t),right=publication208Fixture(t);
+ const b=publicationView(right);b.externalPublicationTip=Z;
+ assert.throws(()=>detectForensicPublicationSplitView(publicationView(left),b),
+  /external publication terminal anchor mismatch/);
 });
