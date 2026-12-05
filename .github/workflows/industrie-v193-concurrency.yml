@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v198 signed publication and durable conflict regressions
+name: PALACO INDUSTRIE v192-v199 durable conflict inclusion and acceptance regressions
 
 on:
   push:
@@ -12,6 +12,7 @@ on:
       - "security/v196-*"
       - "security/v197-*"
       - "security/v198-*"
+      - "security/v199-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -19,6 +20,7 @@ on:
       - "tests/v196-*"
       - "tests/v197-*"
       - "tests/v198-*"
+      - "tests/v199-*"
       - "tests/fixtures/v193-*"
       - ".github/workflows/industrie-v193-concurrency.yml"
   workflow_dispatch:
@@ -60,3 +62,5 @@ jobs:
         run: node --test tests/v197-witness-receipt-continuity.test.js
       - name: v198 durable conflict and independent handoff regressions
         run: node --test tests/v198-durable-conflict-handoff.test.js
+      - name: v199 inclusion proof and signed recipient acceptance tests
+        run: node --test tests/v199-inclusion-and-acceptance.test.js
