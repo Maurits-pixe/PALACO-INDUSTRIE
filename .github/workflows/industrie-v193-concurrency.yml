@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v208 independently anchored recovery archive regressions
+name: PALACO INDUSTRIE v192-v209 signed witness publication and split-view regressions
 
 on:
   push:
@@ -22,6 +22,7 @@ on:
       - "security/v206-*"
       - "security/v207-*"
       - "security/v208-*"
+      - "security/v209-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -39,6 +40,7 @@ on:
       - "tests/v206-*"
       - "tests/v207-*"
       - "tests/v208-*"
+      - "tests/v209-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -102,3 +104,5 @@ jobs:
         run: node --test tests/v207-recovery-adjudication.test.js
       - name: v208 externally anchored adjudication archive regressions
         run: node --test tests/v208-adjudication-archive.test.js
+      - name: v209 signed publication split-view and quarantine regressions
+        run: node --test tests/v209-witness-publication.test.js
