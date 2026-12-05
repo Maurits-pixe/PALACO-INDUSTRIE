@@ -108,9 +108,11 @@ class MandatorySnapshotGate{
   const r=this.state();
   if(!r||r.status!=="PENDING")deny("no pending publication to reconcile");
   const verified=verifySnapshotHistory(history,trust,pin);
+  if(trustDigest(trust)!==this._trust())
+    deny("trusted witness policy mismatch");
   if(verified.registerId!==this.registerId||pin.genesisDigest!==this._genesis()||
-     trustDigest(trust)!==this._trust()||
-     verified.sequence!==r.sequence+1)deny("snapshot succession not exactly one transition");
+     verified.sequence!==r.sequence+1)
+    deny("snapshot succession not exactly one transition");
   const entry=history.entries.at(-1);
   if(!entry||entry.previous!==r.anchor||entry.eventId!==r.pendingEvent||
      entry.snapshot!==this.registry.snapshot())
