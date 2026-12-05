@@ -4,7 +4,7 @@
 const {createHash}=require('node:crypto');
 const {observationBytes,assessCommitOutcome}=require('./commit-outcome-verification-v7.0');
 const {SELECT,inspectCheckpoint}=require('./commit-challenge-checkpoint-v7.2');
-const {CONSUME}=require('./commit-challenge-v7.1');
+const CONSUME='SELECT challenge,binding FROM palaco_commit_challenge.consume_with_proof($1,$2,$3,$4::bigint,$5)';
 const LOCK='SELECT palaco_commit_challenge.lock_for_gate()';
 const result=status=>Object.freeze({status,authorization:'DENY',go13:'HOLD',mayRetry:false,mayRestore:false,mayAdvance:false,mayPublish:false,mayInstall:false,maySynchronize:false,mayReconcile:false});
 function createAtomicCheckpointGate({registryId,connect,checkpointProvider,rootProvider}={}){
@@ -29,7 +29,8 @@ function createAtomicCheckpointGate({registryId,connect,checkpointProvider,rootP
    if(signal?.aborted||!Array.isArray(read?.rows)||read.rowCount!==read.rows.length||
     inspectCheckpoint({registryId,rows:read.rows,pin:trust.pin,root:trust.root,minimumRevision:trust.minimumRevision}).status!=='CHECKPOINT_MATCH_PENDING_HUMAN_REVIEW')return result('CHECKPOINT_BLOCKED');
    const binding=createHash('sha256').update(bytes).digest('hex');
-   const written=await client.query(CONSUME,[expected.challenge,binding]);
+   const proofDigest=createHash('sha256').update(JSON.stringify(['PALACO-CONSUMPTION-PROOF-V7.5',binding,trust.pin.digest,trust.pin.revision,trust.pin.keyId,trust.pin.signature,observations.map(o=>[o.identityId,o.keyId,o.signature])])).digest('hex');
+   const written=await client.query(CONSUME,[expected.challenge,binding,trust.pin.digest,trust.pin.revision,proofDigest]);
    if(signal?.aborted||written?.rowCount!==1||written.rows?.length!==1||written.rows[0].challenge!==expected.challenge||written.rows[0].binding!==binding)return result('COMMIT_UNCONFIRMED');
    committing=true;
    await client.query('COMMIT');started=false;
@@ -44,4 +45,4 @@ function createAtomicCheckpointGate({registryId,connect,checkpointProvider,rootP
   }
  }});
 }
-module.exports={LOCK,createAtomicCheckpointGate};
+module.exports={LOCK,CONSUME,createAtomicCheckpointGate};
