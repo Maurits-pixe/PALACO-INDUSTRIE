@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v202 nonce publication and reconciliation regressions
+name: PALACO INDUSTRIE v192-v203 database writer and nonce publication regressions
 
 on:
   push:
@@ -16,6 +16,7 @@ on:
       - "security/v200-*"
       - "security/v201-*"
       - "security/v202-*"
+      - "security/v203-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -27,8 +28,10 @@ on:
       - "tests/v200-*"
       - "tests/v201-*"
       - "tests/v202-*"
+      - "tests/v203-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
+      - "tests/fixtures/v203-*"
       - ".github/workflows/industrie-v193-concurrency.yml"
   workflow_dispatch:
 
@@ -77,3 +80,5 @@ jobs:
         run: node --test tests/v201-nonce-concurrency-snapshot.test.js
       - name: v202 mandatory pending publication reconciliation tests
         run: node --test tests/v202-mandatory-snapshot-gate.test.js
+      - name: v203 SQLite writer boundary and direct bypass regressions
+        run: node --test tests/v203-sqlite-writer-boundary.test.js
