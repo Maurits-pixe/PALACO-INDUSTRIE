@@ -119,8 +119,8 @@ test("v194 refuses accessor without evaluating",()=>{
  assert.throws(()=>f.check(),/receipt accessor forbidden/);
  assert.equal(calls,0);
 });
-test("v194 detects an untrusted signed revision in publication history",()=>{
- const f=setup(),bad=f.publication(f.cp1);
- f.bundle.publications[1]=bad;
- assert.throws(()=>f.check(),/mismatched publication/);
+test("v194 refuses swapped receipt order despite valid signatures",()=>{
+ const f=setup();
+ f.bundle.receiverLedgers[0].receipts.reverse();
+ assert.throws(()=>f.check(),/receipt replay, gap, fork/);
 });
