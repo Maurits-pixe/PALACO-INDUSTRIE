@@ -1,7 +1,7 @@
 'use strict';
 // v8.1 trusted append adapter: verifies entire proposed history against an independently supplied anchor.
 const {entryDigest,inspectSuccession}=require('./forensic-checkpoint-succession-v8.0');
-const INSERT='INSERT INTO palaco_forensic_succession.checkpoints(registry_id,revision,previous_digest,entry_digest,archive_digest,record_count,consumed_count,evidence) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING revision,entry_digest';
+const INSERT='SELECT revision,entry_digest FROM palaco_forensic_succession.append_checkpoint($1,$2::bigint,$3,$4,$5,$6::integer,$7::integer,$8::jsonb)';
 const result=status=>Object.freeze({status,authorization:'DENY',go13:'HOLD',mayRetry:false,mayRestore:false,mayAdvance:false,mayPublish:false,mayInstall:false,maySynchronize:false,mayReconcile:false});
 function createSuccessionWriter({registryId,appendQuery,anchorProvider,rootProvider}={}){
  if(typeof registryId!=='string'||typeof appendQuery!=='function'||typeof anchorProvider!=='function'||typeof rootProvider!=='function')throw new TypeError('Independent anchor and trusted writer required');
