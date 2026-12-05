@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v195 concurrency checkpoint and trust policy regressions
+name: PALACO INDUSTRIE v192-v196 concurrency trust policy and publication regressions
 
 on:
   push:
@@ -9,10 +9,12 @@ on:
       - "security/v192-*"
       - "security/v194-*"
       - "security/v195-*"
+      - "security/v196-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
       - "tests/v195-*"
+      - "tests/v196-*"
       - "tests/fixtures/v193-*"
       - ".github/workflows/industrie-v193-concurrency.yml"
   workflow_dispatch:
@@ -48,3 +50,5 @@ jobs:
         run: node --test tests/v194-signed-external-checkpoint.test.js
       - name: v195 signed trust policy succession regressions
         run: node --test tests/v195-trust-policy-continuity.test.js
+      - name: v196 independent publication and split-view regressions
+        run: node --test tests/v196-independent-publication.test.js
