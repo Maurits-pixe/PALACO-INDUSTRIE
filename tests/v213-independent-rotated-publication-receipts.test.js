@@ -738,3 +738,115 @@ test("v214 refuses unsigned or incomplete evidence in append",t=>{
  view.receipts[0].receipts.pop();
  assert.throws(()=>db.append(view,db.head().digest),/two independently signed external receipts required/);
 });
+
+
+const {DOMAIN:V215,checkpointGenesis:cp215Genesis,
+ checkpointPayload:cp215Payload,checkpointDigest:cp215Digest,
+ verifyCheckpointChain:verify215Chain,verifyArchiveHandoff:verify215Handoff}=
+ require("../security/v215-independent-durable-receipt-checkpoint-handoff");
+function ready215(t,count=2){
+ const {f,db,file,extend}=ready214(t),a=createKeys(),b=createKeys(),rogue=createKeys();
+ const witnessPins=[{id:"checkpointA",publicKeyPem:a.pem},
+  {id:"checkpointB",publicKeyPem:b.pem}];
+ const checkpoints=[];let prior=cp215Genesis(ARCHIVE_ID),last=null;
+ for(let i=0;i<count;i++){
+  if(i)extend();
+  last=db.append(f.view(),db.head().digest);
+  const record={domain:V215,archiveId:ARCHIVE_ID,sequence:i+1,
+   archiveDigest:last.digest,previousCheckpointDigest:prior,
+   evidenceDigest:db.db.prepare("SELECT evidence_digest FROM v214_snapshots WHERE sequence=?")
+    .get(i+1).evidence_digest,
+   externalReceiptTip:f.tip,receiptsChecked:last.receiptsChecked,
+   signaturesChecked:last.signaturesChecked};
+  const bytes=cp215Payload(record);
+  const cp={record,signatures:[
+   {witnessId:"checkpointA",signature:sign(null,bytes,a.privateKey).toString("base64")},
+   {witnessId:"checkpointB",signature:sign(null,bytes,b.privateKey).toString("base64")}]};
+  checkpoints.push(cp);prior=cp215Digest(cp);
+ }
+ const tip=prior,head=last.digest;
+ function check(cps=checkpoints,checkpointTip=tip,archiveHead=head,pins=witnessPins){
+  return verify215Handoff(file,ARCHIVE_ID,f.x.file,f.x.f.x.file,
+   cps,pins,checkpointTip,archiveHead);
+ }
+ return {f,db,file,extend,a,b,rogue,witnessPins,checkpoints,tip,head,check};
+}
+test("v215 independent signed handoff replays complete durable receipt archive",t=>{
+ const x=ready215(t),r=x.check();
+ assert.equal(r.verdict,"INDEPENDENT_DURABLE_EXTERNAL_RECEIPT_HANDOFF_ONLY");
+ assert.equal(r.snapshotsChecked,2);assert.equal(r.checkpointsChecked,2);
+ assert.equal(r.receiptsChecked,2);assert.equal(r.signaturesChecked,4);
+});
+test("v215 verifies independently after closing and reopening durable archive",t=>{
+ const x=ready215(t);x.db.close();assert.equal(x.check().snapshotsChecked,2);
+});
+test("v215 rejects forged Ed25519 archive checkpoint signature",t=>{
+ const x=ready215(t);
+ x.checkpoints[0].signatures[0].signature=sign(null,
+  cp215Payload(x.checkpoints[0].record),x.rogue.privateKey).toString("base64");
+ assert.throws(()=>x.check(),/archive checkpoint signature mismatch|independently anchored checkpoint tip mismatch/);
+});
+test("v215 detects truncated signed checkpoint history",t=>{
+ const x=ready215(t);
+ assert.throws(()=>x.check([x.checkpoints[0]]),/missing or surplus signed durable receipt snapshots or checkpoints/);
+});
+test("v215 rejects duplicated replay checkpoint",t=>{
+ const x=ready215(t);x.checkpoints[1]=structuredClone(x.checkpoints[0]);
+ assert.throws(()=>x.check(),/signed archive checkpoint contradicts historical receipts/);
+});
+test("v215 rejects stale external archive anchor",t=>{
+ const x=ready215(t);assert.throws(()=>x.check(x.checkpoints,x.tip,Z),
+  /externally authenticated durable archive head mismatch/);
+});
+test("v215 rejects forged separately supplied checkpoint tip",t=>{
+ const x=ready215(t);assert.throws(()=>x.check(x.checkpoints,Z),
+  /independently anchored checkpoint tip mismatch/);
+});
+test("v215 rejects recipient key reused for archive witness",t=>{
+ const x=ready215(t);
+ x.witnessPins[0].publicKeyPem=x.f.a.pem;
+ assert.throws(()=>x.check(),/archive witness key reused or not independent/);
+});
+test("v215 rejects retired v211 witness key reused as checkpoint witness",t=>{
+ const x=ready215(t);
+ x.witnessPins[1].publicKeyPem=x.f.x.oldA.pem;
+ assert.throws(()=>x.check(),/archive witness key reused or not independent/);
+});
+test("v215 rejects missing second independent witness",t=>{
+ const x=ready215(t);x.checkpoints[0].signatures.pop();
+ assert.throws(()=>x.check(),/two checkpoint signatures required/);
+});
+test("v215 rejects duplicate checkpoint witness identity",t=>{
+ const x=ready215(t);x.checkpoints[0].signatures[1].witnessId="checkpointA";
+ assert.throws(()=>x.check(),/duplicate checkpoint signer/);
+});
+test("v215 rejects tampered historical durable SQLite snapshot",t=>{
+ const x=ready215(t);
+ x.db.db.prepare("UPDATE v214_snapshots SET evidence_json='{}' WHERE sequence=1").run();
+ assert.throws(()=>x.check(),/historical SHA-256 chain corrupted/);
+});
+test("v215 rejects persisted archive head rollback",t=>{
+ const x=ready215(t);
+ x.db.db.prepare("UPDATE v214_head SET sequence=1 WHERE id=1").run();
+ assert.throws(()=>x.check(),/missing or surplus signed durable receipt snapshots or checkpoints/);
+});
+test("v215 rejects historical checkpoint receipt digest substitution",t=>{
+ const x=ready215(t);x.checkpoints[1].record.externalReceiptTip=Z;
+ assert.throws(()=>x.check(),/signed archive checkpoint contradicts historical receipts/);
+});
+test("v215 rejects accessor injection before invoking getter",t=>{
+ const x=ready215(t),record=x.checkpoints[0].record;let calls=0;
+ Object.defineProperty(record,"sequence",{enumerable:true,get(){calls++;return 1;}});
+ assert.throws(()=>x.check(),/checkpoint accessors forbidden/);
+ assert.equal(calls,0);
+});
+test("v215 rejects explicit GO13 authorization field on signed checkpoint",t=>{
+ const x=ready215(t);x.checkpoints[0].record.authorize="GO13";
+ assert.throws(()=>x.check(),/invalid checkpoint shape/);
+});
+test("v215 checkpoint chain rejects gaps independently of the archive",t=>{
+ const x=ready215(t),chain=structuredClone(x.checkpoints);
+ chain[1].record.sequence=3;
+ assert.throws(()=>verify215Chain(chain,ARCHIVE_ID,x.witnessPins,x.tip),
+  /checkpoint replay, gap, rollback or fork/);
+});
