@@ -654,7 +654,7 @@ const {genesis:receipt214Genesis,DurableExternalRecoveryReceiptArchive}=
  require("../security/v214-durable-external-recovery-receipt-archive");
 function ready214(t){
  const f=external213(t,1),file=path.join(path.dirname(f.x.file),"external-v214.sqlite");
- const db=new DurableExternalRecoveryReceiptArchive(file,ARCHIVE_ID,f.x.file,f.x.f.x.file);
+ const db=new DurableExternalRecoveryReceiptArchive(file,ARCHIVE_ID,f.x.f.x.file,f.x.f.x.f.x.file);
  t.after(()=>{try{db.close();}catch{}});
  db.bootstrap(receipt214Genesis(ARCHIVE_ID));
  function extend(){
@@ -677,7 +677,7 @@ test("v214 durable external receipt archive reopens and independently audits",t=
  const second=db.append(f.view(),first.digest);
  assert.equal(db.audit(second.digest).receiptsChecked,2);
  db.close();
- const reopened=new DurableExternalRecoveryReceiptArchive(file,ARCHIVE_ID,f.x.file,f.x.f.x.file);
+ const reopened=new DurableExternalRecoveryReceiptArchive(file,ARCHIVE_ID,f.x.f.x.file,f.x.f.x.f.x.file);
  t.after(()=>reopened.close());
  assert.equal(reopened.audit(second.digest).snapshotsChecked,2);
  assert.equal(reopened.audit(second.digest).signaturesChecked,4);
@@ -766,7 +766,7 @@ function ready215(t,count=2){
  }
  const tip=prior,head=last.digest;
  function check(cps=checkpoints,checkpointTip=tip,archiveHead=head,pins=witnessPins){
-  return verify215Handoff(file,ARCHIVE_ID,f.x.file,f.x.f.x.file,
+  return verify215Handoff(file,ARCHIVE_ID,f.x.f.x.file,f.x.f.x.f.x.file,
    cps,pins,checkpointTip,archiveHead);
  }
  return {f,db,file,extend,a,b,rogue,witnessPins,checkpoints,tip,head,check};
