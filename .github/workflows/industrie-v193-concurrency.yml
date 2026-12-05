@@ -1,0 +1,37 @@
+name: PALACO INDUSTRIE v192-v193 isolated concurrency regressions
+
+on:
+  push:
+    branches:
+      - "draft/industrie-v192-concurrency-assurance-20261205"
+  pull_request:
+    paths:
+      - "security/v192-*"
+      - "tests/v192-*"
+      - "tests/v193-*"
+      - "tests/fixtures/v193-*"
+      - ".github/workflows/industrie-v193-concurrency.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: industrie-v193-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bounded-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Node and SQLite smoke
+        run: node -e "const {DatabaseSync}=require('node:sqlite'); const db=new DatabaseSync(':memory:'); db.exec('SELECT 1'); db.close()"
+      - name: v192 single-process tests
+        run: node --test tests/v192-concurrency-assurance.test.js
+      - name: v193 concurrent process and interrupted transaction tests
+        run: node --test tests/v193-multiprocess-concurrency.test.js
