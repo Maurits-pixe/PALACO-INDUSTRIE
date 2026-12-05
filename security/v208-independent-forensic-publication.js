@@ -157,21 +157,24 @@ function verifyForensicPublications(filename,archiveId,recoveryFile,handoffs,his
   checkpointDigest:report.checkpointDigest,rosterDigest:report.rosterDigest,
   publicationDigest:prior});
 }
-function detectForensicPublicationSplitView(left,right,archiveId,externalLeftTip,externalRightTip,
- verifier){
- // The caller supplies an independent full-history verifier for each view:
- // this helper deliberately does not accept unauthenticated raw signatures.
- if(typeof verifier!=="function")deny("independent branch verifier required");
- const a=verifier(left,externalLeftTip),b=verifier(right,externalRightTip);
- if(a.verdict!=="INDEPENDENT_FORENSIC_PUBLICATION_EVIDENCE_ONLY"||
-  b.verdict!=="INDEPENDENT_FORENSIC_PUBLICATION_EVIDENCE_ONLY"){
-  deny("independent branch verification required");
+function detectForensicPublicationSplitView(left,right){
+ // Verify BOTH views using their own independently authenticated roots.
+ const fields=["filename","archiveId","recoveryFile","handoffs","history",
+  "initialWitnessPins","externalRosterTip","externalHandoffTip",
+  "externalArchiveHead","publications","publisherPins","externalPublicationTip"];
+ function independentlyVerify(ctx){
+  exact(ctx,fields);
+  return verifyForensicPublications(ctx.filename,ctx.archiveId,ctx.recoveryFile,
+   ctx.handoffs,ctx.history,ctx.initialWitnessPins,ctx.externalRosterTip,
+   ctx.externalHandoffTip,ctx.externalArchiveHead,ctx.publications,
+   ctx.publisherPins,ctx.externalPublicationTip);
  }
- // Only compare verified report bindings; different valid signed receipt
- // bytes alone need not imply contradictory forensic evidence.
- return Object.freeze({verdict:a.reportDigest!==b.reportDigest||
+ const a=independentlyVerify(left),b=independentlyVerify(right);
+ if(left.archiveId!==right.archiveId)deny("archive identity mismatch between publication views");
+ const divergent=a.reportDigest!==b.reportDigest||
   a.archiveDigest!==b.archiveDigest||a.checkpointDigest!==b.checkpointDigest||
-  a.rosterDigest!==b.rosterDigest?
+  a.rosterDigest!==b.rosterDigest;
+ return Object.freeze({verdict:divergent?
   "FORENSIC_PUBLICATION_SPLIT_VIEW_DETECTED":"NO_FORENSIC_PUBLICATION_CONFLICT_ONLY",
   leftTip:a.publicationDigest,rightTip:b.publicationDigest});
 }
