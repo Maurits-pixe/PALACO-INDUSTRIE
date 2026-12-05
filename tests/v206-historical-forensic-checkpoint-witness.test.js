@@ -6,7 +6,7 @@ const {DOMAIN:CP_DOMAIN,checkpointGenesis,checkpointPayload,checkpointDigest}=
  require("../security/v205-independent-forensic-archive-handoff");
 const {DOMAIN,rosterGenesis,transitionPayload,transitionDigest,
  verifyWitnessHistory,verifyHistoricalHandoffs,detectHistoricalHandoffSplitView}=
- require("../security/v206-historical-archive-witness-handoffs");
+ require("../security/v206-historical-forensic-checkpoint-witness");
 const ARCHIVE="palaco-v206",A="a".repeat(64),B="b".repeat(64),Z="0".repeat(64);
 function makeKey(){const x=generateKeyPairSync("ed25519");return {...x,pem:x.publicKey.export({format:"pem",type:"spki"}).toString()};}
 function setup(){
