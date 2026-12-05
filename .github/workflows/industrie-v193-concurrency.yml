@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v204 pinned SQLite writer and nonce publication regressions
+name: PALACO INDUSTRIE v192-v205 signed IPC broker and nonce publication regressions
 
 on:
   push:
@@ -18,6 +18,7 @@ on:
       - "security/v202-*"
       - "security/v203-*"
       - "security/v204-*"
+      - "security/v205-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -31,6 +32,7 @@ on:
       - "tests/v202-*"
       - "tests/v203-*"
       - "tests/v204-*"
+      - "tests/v205-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -86,3 +88,5 @@ jobs:
         run: node --test tests/v203-sqlite-writer-boundary.test.js
       - name: v204 pinned trigger definitions and writer facade regressions
         run: node --test tests/v204-pinned-writer-facade.test.js
+      - name: v205 signed IPC broker and durable replay regressions
+        run: node --test tests/v205-signed-ipc-broker.test.js
