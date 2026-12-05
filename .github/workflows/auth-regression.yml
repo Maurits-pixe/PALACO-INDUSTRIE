@@ -101,6 +101,8 @@ jobs:
         run: node --test tests/postgres-transactional-admission-outbox-v6.8.test.js
       - name: Verify challenge role separation and concurrent consumption v7.4
         run: node --test tests/postgres-commit-challenge-boundary-v7.4.test.js
+      - name: Verify atomic challenge proof entrypoint v7.5
+        run: node --test tests/postgres-commit-challenge-proof-v7.5.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
