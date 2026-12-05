@@ -99,6 +99,8 @@ jobs:
         run: node --test tests/postgres-admission-recovery-v6.7.test.js
       - name: Verify atomic PostgreSQL intent-outbox admission and independent witness after restart v6.8
         run: node --test tests/postgres-transactional-admission-outbox-v6.8.test.js
+      - name: Verify challenge role separation and concurrent consumption v7.4
+        run: node --test tests/postgres-commit-challenge-boundary-v7.4.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
