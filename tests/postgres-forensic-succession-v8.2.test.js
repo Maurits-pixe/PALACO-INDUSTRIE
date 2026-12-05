@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const {randomBytes,generateKeyPairSync,sign}=require('node:crypto');
 const {ZERO,witnessBytes,entryDigest}=require('../distribution/forensic-checkpoint-succession-v8.0');
-const {INSERT}=require('../distribution/forensic-checkpoint-writer-v8.1');
+const INSERT='INSERT INTO palaco_forensic_succession.checkpoints(registry_id,revision,previous_digest,entry_digest,archive_digest,record_count,consumed_count,evidence) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb) RETURNING revision,entry_digest';
 const {createSuccessionReader}=require('../distribution/forensic-checkpoint-reader-v8.2');
 test('v8.2 concurrent successors and independent stored evidence verification',{skip:process.env.PALACO_TEST_POSTGRES!=='1'},async()=>{
  const {Client}=require('pg');
