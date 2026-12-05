@@ -850,3 +850,116 @@ test("v215 checkpoint chain rejects gaps independently of the archive",t=>{
  assert.throws(()=>verify215Chain(chain,ARCHIVE_ID,x.witnessPins,x.tip),
   /checkpoint replay, gap, rollback or fork/);
 });
+
+
+const {DOMAIN:V216,rosterGenesis:roster216Genesis,
+ transitionPayload:transition216Payload,transitionDigest:transition216Digest,
+ verifyWitnessHistory:verify216Roster,verifyHistoricalHandoffs:verify216History,
+ verifyRotatedArchiveHandoff:verify216Archive}=
+ require("../security/v216-historical-durable-receipt-witness-succession");
+function rotated216(t){
+ const x=ready215(t),newA=createKeys(),newB=createKeys();
+ const newPins=[{id:"successorA",publicKeyPem:newA.pem},
+  {id:"successorB",publicKeyPem:newB.pem}];
+ const initialTip=roster216Genesis(ARCHIVE_ID,x.witnessPins);
+ const bytes=transition216Payload(ARCHIVE_ID,1,initialTip,newPins);
+ const event={epoch:1,previousRosterDigest:initialTip,newWitnesses:newPins,
+  signatures:[["checkpointA",x.a],["checkpointB",x.b],
+   ["successorA",newA],["successorB",newB]].map(([witnessId,k])=>({
+    witnessId,signature:sign(null,bytes,k.privateKey).toString("base64")}))};
+ const history={domain:V216,transitions:[event]},rosterTip=transition216Digest(event);
+ const cp=x.checkpoints[1],cpBytes=cp215Payload(cp.record);
+ cp.signatures=[["successorA",newA],["successorB",newB]].map(([witnessId,k])=>({
+  witnessId,signature:sign(null,cpBytes,k.privateKey).toString("base64")}));
+ const checkpointTip=cp215Digest(cp);
+ const handoffs=[{rosterEpoch:0,checkpoint:x.checkpoints[0]},
+  {rosterEpoch:1,checkpoint:cp}];
+ function check(h=handoffs,historyValue=history,pins=x.witnessPins,
+  rosterAnchor=rosterTip,checkpointAnchor=checkpointTip,archiveAnchor=x.head){
+  return verify216Archive(x.file,ARCHIVE_ID,x.f.x.f.x.file,
+   x.f.x.f.x.f.x.file,h,historyValue,pins,rosterAnchor,checkpointAnchor,archiveAnchor);
+ }
+ return {...x,newA,newB,newPins,history,event,handoffs,rosterTip,checkpointTip,check};
+}
+test("v216 verifies complete archive history across rotated checkpoint witnesses",t=>{
+ const x=rotated216(t),r=x.check();
+ assert.equal(r.verdict,"ROTATED_DURABLE_RECEIPT_ARCHIVE_HANDOFF_ONLY");
+ assert.equal(r.handoffsChecked,2);assert.equal(r.snapshotsChecked,2);
+ assert.equal(r.receiptsChecked,2);assert.equal(r.signaturesChecked,4);
+});
+test("v216 verifies after SQLite closure with off-host independent anchors",t=>{
+ const x=rotated216(t);x.db.close();
+ assert.equal(x.check().rosterDigest,x.rosterTip);
+});
+test("v216 rejects deleted witness transition",t=>{
+ const x=rotated216(t),h={domain:V216,transitions:[]};
+ assert.throws(()=>x.check(x.handoffs,h),/external witness roster tip mismatch/);
+});
+test("v216 rejects forged historical successor transition",t=>{
+ const x=rotated216(t);
+ x.event.signatures[3].signature=sign(null,
+  transition216Payload(ARCHIVE_ID,1,x.event.previousRosterDigest,x.newPins),
+  x.rogue.privateKey).toString("base64");
+ assert.throws(()=>x.check(),/historical witness transition signature mismatch/);
+});
+test("v216 rejects retired key signing after rotation",t=>{
+ const x=rotated216(t),cp=x.handoffs[1].checkpoint;
+ cp.signatures[1].witnessId="checkpointB";
+ cp.signatures[1].signature=sign(null,cp215Payload(cp.record),x.b.privateKey).toString("base64");
+ assert.throws(()=>x.check(),/retired or untrusted receipt checkpoint witness/);
+});
+test("v216 rejects handoff epoch rollback",t=>{
+ const x=rotated216(t);x.handoffs[1].rosterEpoch=0;
+ assert.throws(()=>x.check(),/retired or untrusted receipt checkpoint witness|unused terminal historical witness transition/);
+});
+test("v216 rejects checkpoint gap",t=>{
+ const x=rotated216(t);x.handoffs[1].checkpoint.record.sequence=3;
+ assert.throws(()=>x.check(),/historical receipt checkpoint replay, gap or fork/);
+});
+test("v216 rejects externally anchored roster fork",t=>{
+ const x=rotated216(t);
+ assert.throws(()=>x.check(x.handoffs,x.history,x.witnessPins,Z),
+  /external witness roster tip mismatch/);
+});
+test("v216 rejects independently anchored checkpoint fork",t=>{
+ const x=rotated216(t);
+ assert.throws(()=>x.check(x.handoffs,x.history,x.witnessPins,x.rosterTip,Z),
+  /external historical receipt checkpoint tip mismatch/);
+});
+test("v216 rejects forged archive terminal head",t=>{
+ const x=rotated216(t);
+ assert.throws(()=>x.check(x.handoffs,x.history,x.witnessPins,
+  x.rosterTip,x.checkpointTip,Z),/externally authenticated durable archive head mismatch/);
+});
+test("v216 rejects reused retired Ed25519 witness key in successor roster",t=>{
+ const x=rotated216(t);x.event.newWitnesses[0].publicKeyPem=x.a.pem;
+ assert.throws(()=>x.check(),/reused or forbidden historical witness key/);
+});
+test("v216 rejects historical signer identities reused under fresh keys",t=>{
+ const x=rotated216(t);x.event.newWitnesses[0].id="checkpointA";
+ assert.throws(()=>x.check(),/retired historical witness identity reused/);
+});
+test("v216 rejects successor key reused from receipt recipient",t=>{
+ const x=rotated216(t);
+ x.event.newWitnesses[0].publicKeyPem=x.f.a.pem;
+ assert.throws(()=>x.check(),/reused or forbidden historical witness key|historical witness transition signature mismatch/);
+});
+test("v216 rejects missing transition cosignature",t=>{
+ const x=rotated216(t);x.event.signatures.pop();
+ assert.throws(()=>x.check(),/four transition signatures required/);
+});
+test("v216 rejects accessor injection in historical transition",t=>{
+ const x=rotated216(t);let calls=0;
+ Object.defineProperty(x.event,"epoch",{enumerable:true,get(){calls++;return 1;}});
+ assert.throws(()=>x.check(),/historical witness accessors forbidden/);
+ assert.equal(calls,0);
+});
+test("v216 rejects GO13 authorization injected into the witness history",t=>{
+ const x=rotated216(t);x.history.authorize="GO13";
+ assert.throws(()=>x.check(),/invalid historical witness evidence/);
+});
+test("v216 rejects changed historical durable archive evidence",t=>{
+ const x=rotated216(t);
+ x.db.db.prepare("UPDATE v214_snapshots SET evidence_json='{}' WHERE sequence=1").run();
+ assert.throws(()=>x.check(),/historical SHA-256 chain corrupted/);
+});
