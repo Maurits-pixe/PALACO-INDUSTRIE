@@ -1,4 +1,4 @@
-name: INDUSTRIE v181-v191 DRAFT continuity
+name: INDUSTRIE v181-v192 DRAFT continuity
 on:
   pull_request:
     paths:
@@ -13,6 +13,7 @@ on:
       - 'security/v189-multi-observer-consistency.js'
       - 'security/v190-signed-equivocation-handoff.js'
       - 'security/v191-durable-incident-registry.js'
+      - 'security/v192-independent-checkpoint-witness.js'
       - 'tests/v181-dual-root-continuity.test.js'
       - 'tests/v182-durable-replay-claim.test.js'
       - 'tests/v183-transactional-replay-ledger.test.js'
@@ -24,6 +25,7 @@ on:
       - 'tests/v189-multi-observer-consistency.test.js'
       - 'tests/v190-signed-equivocation-handoff.test.js'
       - 'tests/v191-durable-incident-registry.test.js'
+      - 'tests/v192-independent-checkpoint-witness.test.js'
       - '.github/workflows/industrie-v181-draft.yml'
   workflow_dispatch:
 permissions:
@@ -41,5 +43,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run v181-v191 security regression suites
-        run: node --test tests/v181-dual-root-continuity.test.js tests/v182-durable-replay-claim.test.js tests/v183-transactional-replay-ledger.test.js tests/v184-recovery-integrity-audit.test.js tests/v185-signed-history-verifier.test.js tests/v186-signer-succession-guard.test.js tests/v187-revocation-epoch-policy.test.js tests/v188-independent-time-witness.test.js tests/v189-multi-observer-consistency.test.js tests/v190-signed-equivocation-handoff.test.js tests/v191-durable-incident-registry.test.js
+      - name: Run v181-v192 security regression suites
+        run: node --test tests/v181-dual-root-continuity.test.js tests/v182-durable-replay-claim.test.js tests/v183-transactional-replay-ledger.test.js tests/v184-recovery-integrity-audit.test.js tests/v185-signed-history-verifier.test.js tests/v186-signer-succession-guard.test.js tests/v187-revocation-epoch-policy.test.js tests/v188-independent-time-witness.test.js tests/v189-multi-observer-consistency.test.js tests/v190-signed-equivocation-handoff.test.js tests/v191-durable-incident-registry.test.js tests/v192-independent-checkpoint-witness.test.js
