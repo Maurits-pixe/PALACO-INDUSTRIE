@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v205 signed IPC broker and nonce publication regressions
+name: PALACO INDUSTRIE v192-v206 signed broker recovery and nonce publication regressions
 
 on:
   push:
@@ -19,6 +19,7 @@ on:
       - "security/v203-*"
       - "security/v204-*"
       - "security/v205-*"
+      - "security/v206-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -33,6 +34,7 @@ on:
       - "tests/v203-*"
       - "tests/v204-*"
       - "tests/v205-*"
+      - "tests/v206-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -90,3 +92,5 @@ jobs:
         run: node --test tests/v204-pinned-writer-facade.test.js
       - name: v205 signed IPC broker and durable replay regressions
         run: node --test tests/v205-signed-ipc-broker.test.js
+      - name: v206 durable recovery and signed result tests
+        run: node --test tests/v206-broker-recovery.test.js
