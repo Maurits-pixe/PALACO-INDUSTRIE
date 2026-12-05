@@ -17,7 +17,7 @@ function fixture(mode){
  const client={async query(sql,values){
   calls.push(sql);
   if(sql===SELECT){const r=mode==='rollback'?[]:rows;return {rows:r,rowCount:r.length};}
-  if(sql===CONSUME){assert.deepEqual(values.slice(0,4),[target.challenge,binding,pin.digest,pin.revision]);assert.match(values[4],/^[a-f0-9]{64}$/);return mode==='replay'?{rows:[],rowCount:0}:{rows:[{challenge:target.challenge,binding}],rowCount:1};}
+  if(sql===CONSUME){assert.deepEqual(values.slice(0,4),[target.challenge,binding,pin.digest,pin.revision]);assert.match(values[4],/^[a-f0-9]{64}$/);const dossier=JSON.parse(values[5]);assert.deepEqual(dossier.expected,target);assert.deepEqual(dossier.observations,observations);assert.deepEqual(dossier.pin,pin);assert.deepEqual(dossier.rows,rows);return mode==='replay'?{rows:[],rowCount:0}:{rows:[{challenge:target.challenge,binding}],rowCount:1};}
   if(sql==='COMMIT'&&mode==='lost')throw Error('connection lost');
   return {};
  },release(discard){released.push(discard);}};
