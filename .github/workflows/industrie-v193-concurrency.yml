@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v206 signed broker recovery and nonce publication regressions
+name: PALACO INDUSTRIE v192-v207 independent recovery adjudication regressions
 
 on:
   push:
@@ -20,6 +20,7 @@ on:
       - "security/v204-*"
       - "security/v205-*"
       - "security/v206-*"
+      - "security/v207-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -35,6 +36,7 @@ on:
       - "tests/v204-*"
       - "tests/v205-*"
       - "tests/v206-*"
+      - "tests/v207-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -94,3 +96,5 @@ jobs:
         run: node --test tests/v205-signed-ipc-broker.test.js
       - name: v206 durable recovery and signed result tests
         run: node --test tests/v206-broker-recovery.test.js
+      - name: v207 independent recovery adjudication and reviewer tests
+        run: node --test tests/v207-recovery-adjudication.test.js
