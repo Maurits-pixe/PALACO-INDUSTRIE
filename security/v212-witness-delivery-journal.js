@@ -25,6 +25,11 @@ class WitnessDeliveryJournal{
     request_hash TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('UNCERTAIN','LOCAL_VERIFIED')),
     receipt_digest TEXT
+  );
+  CREATE TABLE IF NOT EXISTS v211_remote_acks(
+    publication_id TEXT PRIMARY KEY,witness_id TEXT NOT NULL,
+    receipt_digest TEXT NOT NULL,storage_id TEXT NOT NULL,
+    ack_json TEXT NOT NULL,signature TEXT NOT NULL
   );`);
  }
  stage(config,head,publicationId){
