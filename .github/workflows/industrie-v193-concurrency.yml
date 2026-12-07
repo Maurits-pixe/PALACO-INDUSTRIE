@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v213 authenticated remote status inquiry regressions
+name: PALACO INDUSTRIE v192-v214 signed status conflict quarantine regressions
 
 on:
   push:
@@ -27,6 +27,7 @@ on:
       - "security/v211-*"
       - "security/v212-*"
       - "security/v213-*"
+      - "security/v214-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -49,6 +50,7 @@ on:
       - "tests/v211-*"
       - "tests/v212-*"
       - "tests/v213-*"
+      - "tests/v214-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -122,3 +124,5 @@ jobs:
         run: node --test tests/v212-witness-delivery-journal.test.js
       - name: v213 signed remote status inquiry and no-replay regressions
         run: node --test tests/v213-remote-status-inquiry.test.js
+      - name: v214 signed remote status conflicts and incident continuity regressions
+        run: node --test tests/v214-status-conflict-quarantine.test.js
