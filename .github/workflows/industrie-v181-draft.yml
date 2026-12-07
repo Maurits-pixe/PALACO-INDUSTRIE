@@ -73,6 +73,8 @@ on:
       - 'tests/v211-historical-publication-checkpoint-witness.test.js'
       - 'tests/v212-rotated-publication-archive-reconciliation.test.js'
       - 'tests/v213-independent-rotated-publication-receipts.test.js'
+      - 'security/**'
+      - 'tests/**'
       - '.github/workflows/industrie-v181-draft.yml'
   workflow_dispatch:
 permissions:
@@ -91,4 +93,18 @@ jobs:
         with:
           node-version: '24'
       - name: Run v181-v217 security regression suites
-        run: node --test tests/v181-dual-root-continuity.test.js tests/v182-durable-replay-claim.test.js tests/v183-transactional-replay-ledger.test.js tests/v184-recovery-integrity-audit.test.js tests/v185-signed-history-verifier.test.js tests/v186-signer-succession-guard.test.js tests/v187-revocation-epoch-policy.test.js tests/v188-independent-time-witness.test.js tests/v189-multi-observer-consistency.test.js tests/v190-signed-equivocation-handoff.test.js tests/v191-durable-incident-registry.test.js tests/v192-independent-checkpoint-witness.test.js tests/v193-historical-witness-publication.test.js tests/v194-independent-transparency-receipts.test.js tests/v195-durable-transparency-archive.test.js tests/v196-archive-checkpoint-recovery.test.js tests/v197-historical-recovery-publication.test.js tests/v198-independent-recovery-receipts.test.js tests/v199-durable-recovery-receipt-archive.test.js tests/v200-recovery-archive-checkpoint-handoff.test.js tests/v201-historical-archive-witness-handoffs.test.js tests/v202-rotated-witness-forensic-recovery.test.js tests/v203-independent-forensic-audit-receipts.test.js tests/v204-durable-forensic-audit-archive.test.js tests/v205-independent-forensic-archive-handoff.test.js tests/v206-historical-forensic-checkpoint-witness.test.js tests/v207-rotated-forensic-archive-reconciliation.test.js tests/v208-independent-forensic-publication.test.js tests/v209-durable-forensic-publication-archive.test.js tests/v210-independent-forensic-publication-archive-handoff.test.js tests/v211-historical-publication-checkpoint-witness.test.js tests/v212-rotated-publication-archive-reconciliation.test.js tests/v213-independent-rotated-publication-receipts.test.js
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          suites=()
+          for version in $(seq 181 217); do
+            matches=(tests/v"$version"-*.test.js)
+            if (( ${#matches[@]} == 0 )); then
+              echo "::error::Missing mandatory v${version} regression suite"
+              exit 1
+            fi
+            suites+=("${matches[@]}")
+          done
+          printf 'Running %s\n' "${suites[@]}"
+          node --test "${suites[@]}"
