@@ -136,6 +136,7 @@ class WitnessSuccession{
  append(transition,oldReceipts,newReceipts,newTrust,externalPreviousHead,
     externalCheckpointPin,incidentTrust){
   const state=this.state();
+  if(state.head.revision!==0)deny("further rotation requires per-epoch checkpoint trust integration");
   verifyHandover(transition,oldReceipts,newReceipts,state.trust,newTrust,state.retired);
   this.db.exec("BEGIN IMMEDIATE");
   try{
