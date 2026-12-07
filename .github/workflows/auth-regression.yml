@@ -119,6 +119,8 @@ jobs:
         run: node --test tests/postgres-attestation-succession-v10.4.test.js
       - name: Verify signed constitutional checkpoint authority v10.6
         run: node --test tests/postgres-attestation-succession-authority-v10.6.test.js
+      - name: Verify atomic constitutional authority continuity v11.1
+        run: node --test tests/postgres-constitutional-authority-atomic-v11.1.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
