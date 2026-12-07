@@ -1,0 +1,31 @@
+'use strict';
+// v10.6: signed observation, not proof of database provenance or authorization.
+const {createPublicKey,verify}=require('node:crypto');
+const {assess}=require('./attestation-succession-privilege-drift-v10.5');
+const ID=/^[A-Za-z0-9._-]{1,128}$/,HEX=/^[a-f0-9]{64}$/;
+function attestationBytes(p){
+ if(!p||typeof p.databaseId!=='string'||!ID.test(p.databaseId)||typeof p.keyId!=='string'||!ID.test(p.keyId)||
+ typeof p.registryId!=='string'||!/^[a-z][a-z0-9._-]{2,79}$/.test(p.registryId)||!Number.isSafeInteger(p.revision)||p.revision<1||p.revision>10000||typeof p.headDigest!=='string'||!HEX.test(p.headDigest)||typeof p.challenge!=='string'||!HEX.test(p.challenge)||!Array.isArray(p.rows)||p.rows.length!==4)return null;
+ const fields=['rolname','elevated','membership','usage','create_schema','read_table','insert_table','extra_table','read_column','insert_column','execute_fn','owner','definer','unexpected_execute','config'];
+ const rows=p.rows.map(r=>fields.map(k=>r[k]));
+ for(const r of rows){
+  if(typeof r[0]!=='string'||typeof r[11]!=='string'||![...r.slice(1,11),...r.slice(12,14)].every(v=>typeof v==='boolean')||
+   !Array.isArray(r[14])||r[14].length>16||!r[14].every(v=>typeof v==='string'&&v.length<=1024))return null;
+ }
+ rows.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+ return Buffer.from(JSON.stringify(['PALACO-CONSTITUTIONAL-AUTHORITY-ATTESTATION-V10.6',p.databaseId,p.registryId,p.revision,p.headDigest,p.challenge,p.keyId,rows,'DENY','HOLD']));
+}
+const result=(status,extra={})=>Object.freeze({status,...extra,authorization:'DENY',go13:'HOLD',mayAdvance:false,mayPublish:false,mayInstall:false,mayRestore:false,mayRetry:false,maySynchronize:false,mayReconcile:false});
+function verifyAttestation({report,databaseId,registryId,revision,headDigest,challenge,root}={}){
+ try{
+  const b=attestationBytes(report);
+  if(!b||report.databaseId!==databaseId||report.registryId!==registryId||report.revision!==revision||report.headDigest!==headDigest||report.challenge!==challenge||root?.enabled!==true||root.revoked!==false||
+   root.keyId!==report.keyId||typeof root.publicKeyPem!=='string'||root.publicKeyPem.length>4096||
+   typeof report.signature!=='string'||!/^[A-Za-z0-9+/]{86}==$/.test(report.signature))return result('ATTESTATION_UNTRUSTED');
+  const key=createPublicKey(root.publicKeyPem);
+  if(key.asymmetricKeyType!=='ed25519'||!verify(null,b,key,Buffer.from(report.signature,'base64')))return result('ATTESTATION_UNTRUSTED');
+  const audit=assess(report.rows);
+  return result(audit.status==='PRIVILEGE_BASELINE_MATCH_PENDING_HUMAN_REVIEW'?'ATTESTATION_MATCH_PENDING_HUMAN_REVIEW':'ATTESTATION_BLOCKED',{audit});
+ }catch(_){return result('ATTESTATION_UNTRUSTED');}
+}
+module.exports={attestationBytes,verifyAttestation};
