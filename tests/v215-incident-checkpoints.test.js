@@ -54,7 +54,7 @@ function setup(t){
  const row=journal.db.prepare("SELECT * FROM v212_attempts WHERE publication_id=?").get(publicationId);
  function packet(challenge,state){
   const payload={domain:"PALACO-INDUSTRIE/v213/status-inquiry/1",
-   witnessId:"W0",publicationId,challenge,requestHash:row.request_hash,status,
+   witnessId:"W0",publicationId,challenge,requestHash:row.request_hash,status:state,
    receiptDigest:state==="FOUND_CLAIM"?"a".repeat(64):null,authorization:"DENY"};
   return {status:payload,signature:sign(null,statusBytes(payload),
    statusKeys[0].privateKey).toString("base64")};
