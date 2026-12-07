@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v211 mutual TLS signed witness acknowledgement regressions
+name: PALACO INDUSTRIE v192-v212 durable witness delivery recovery regressions
 
 on:
   push:
@@ -25,6 +25,7 @@ on:
       - "security/v209-*"
       - "security/v210-*"
       - "security/v211-*"
+      - "security/v212-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -45,6 +46,7 @@ on:
       - "tests/v209-*"
       - "tests/v210-*"
       - "tests/v211-*"
+      - "tests/v212-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -114,3 +116,5 @@ jobs:
         run: node --test tests/v210-https-witness-transport.test.js
       - name: v211 mutual TLS witness signed storage claim regressions
         run: node --test tests/v211-mutual-tls-witness.test.js
+      - name: v212 durable outbound uncertainty and non-replay regressions
+        run: node --test tests/v212-witness-delivery-journal.test.js
