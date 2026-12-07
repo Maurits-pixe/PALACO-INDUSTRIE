@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v212 durable witness delivery recovery regressions
+name: PALACO INDUSTRIE v192-v213 authenticated remote status inquiry regressions
 
 on:
   push:
@@ -26,6 +26,7 @@ on:
       - "security/v210-*"
       - "security/v211-*"
       - "security/v212-*"
+      - "security/v213-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -47,6 +48,7 @@ on:
       - "tests/v210-*"
       - "tests/v211-*"
       - "tests/v212-*"
+      - "tests/v213-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -118,3 +120,5 @@ jobs:
         run: node --test tests/v211-mutual-tls-witness.test.js
       - name: v212 durable outbound uncertainty and non-replay regressions
         run: node --test tests/v212-witness-delivery-journal.test.js
+      - name: v213 signed remote status inquiry and no-replay regressions
+        run: node --test tests/v213-remote-status-inquiry.test.js
