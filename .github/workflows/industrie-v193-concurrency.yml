@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v215 independently signed incident checkpoint regressions
+name: PALACO INDUSTRIE v192-v216 historical witness succession regressions
 
 on:
   push:
@@ -29,6 +29,7 @@ on:
       - "security/v213-*"
       - "security/v214-*"
       - "security/v215-*"
+      - "security/v216-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -53,6 +54,7 @@ on:
       - "tests/v213-*"
       - "tests/v214-*"
       - "tests/v215-*"
+      - "tests/v216-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -130,3 +132,5 @@ jobs:
         run: node --test tests/v214-status-conflict-quarantine.test.js
       - name: v215 independent signed incident checkpoints and anti-rollback regressions
         run: node --test tests/v215-incident-checkpoints.test.js
+      - name: v216 independent signer succession, revocation and rollback regressions
+        run: node --test tests/v216-witness-succession.test.js
