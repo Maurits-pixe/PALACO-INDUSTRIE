@@ -115,6 +115,8 @@ jobs:
         run: node --test tests/postgres-attestation-end-to-end-v9.0.test.js
       - name: Verify atomic attestation archive rollback and readback v9.4
         run: node --test tests/postgres-attestation-archive-v9.4.test.js
+      - name: Verify constitutional attestation checkpoint concurrency v10.4
+        run: node --test tests/postgres-attestation-succession-v10.4.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
