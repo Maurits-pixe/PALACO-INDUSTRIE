@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v214 signed status conflict quarantine regressions
+name: PALACO INDUSTRIE v192-v215 independently signed incident checkpoint regressions
 
 on:
   push:
@@ -28,6 +28,7 @@ on:
       - "security/v212-*"
       - "security/v213-*"
       - "security/v214-*"
+      - "security/v215-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -51,6 +52,7 @@ on:
       - "tests/v212-*"
       - "tests/v213-*"
       - "tests/v214-*"
+      - "tests/v215-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -126,3 +128,5 @@ jobs:
         run: node --test tests/v213-remote-status-inquiry.test.js
       - name: v214 signed remote status conflicts and incident continuity regressions
         run: node --test tests/v214-status-conflict-quarantine.test.js
+      - name: v215 independent signed incident checkpoints and anti-rollback regressions
+        run: node --test tests/v215-incident-checkpoints.test.js
