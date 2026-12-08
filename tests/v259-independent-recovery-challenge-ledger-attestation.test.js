@@ -390,3 +390,20 @@ test("v260 compatible prefix rejected as incident",t=>{const x=fixture260(t);ass
 test("v260 stale anchor rejected after incident",t=>{const x=fixture260(t);x.register();assert.throws(()=>x.audit(),/external quarantine head mismatch/);});
 test("v260 deleted incident detected",t=>{const x=fixture260(t),r=x.register(),d=new DatabaseSync(x.file);try{d.exec("DELETE FROM v260_incidents");}finally{d.close();}assert.throws(()=>x.audit(r.digest,1),/quarantine history incomplete/);});
 test("v260 failed insert leaves genesis intact",t=>{const x=fixture260(t),d=new DatabaseSync(x.file);try{d.exec("CREATE TRIGGER reject_incident BEFORE INSERT ON v260_incidents BEGIN SELECT RAISE(ABORT,'synthetic incident failure'); END;");}finally{d.close();}assert.throws(()=>x.register(),/synthetic incident failure/);assert.equal(x.audit().incidentsChecked,0);});
+
+
+const attest261=require("../security/v261-independent-challenge-quarantine-attestation");
+function fixture261(t){
+ const x=fixture260(t),r=x.register(),keys=["quarantine261-a","quarantine261-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=attest261.roster(x.p,x.bs,x.x.pins,x.x.pin,pins);
+ function make(record){return {record,signatures:keys.map(k=>({attestorId:k.id,signature:sign(null,attest261.payload(record),k.privateKey).toString("base64")}))};}
+ const first=make({sequence:1,previous:attest261.genesis(x.pin,pin),policy:x.pin,attestorPin:pin,incidentCount:0,incidentHead:x.g});
+ const second=make({...first.record,sequence:2,previous:attest261.checkpointDigest(first),incidentCount:1,incidentHead:r.digest});
+ function audit(chain=[first,second],tip=attest261.checkpointDigest(chain[chain.length-1])){return attest261.auditAttested(x.file,x.p,x.bs,x.x.pins,x.x.pin,x.pin,r.digest,1,pins,pin,chain,tip);}
+ return {x,r,pins,pin,first,second,make,audit};
+}
+test("v261 independent quarantine checkpoints verify incident history",t=>{const x=fixture261(t),v=x.audit();assert.equal(v.checkpointsChecked,2);assert.equal(v.attestorSignaturesChecked,4);assert.equal(v.recoveryBlocked,true);assert.equal(v.authorization,"DENY");});
+test("v261 duplicate attestor denied",t=>{const x=fixture261(t);x.second.signatures[1]=x.second.signatures[0];assert.throws(()=>x.audit(),/invalid attestor signature/);});
+test("v261 ledger witness key reuse denied",t=>{const x=fixture261(t);assert.throws(()=>attest261.roster(x.x.p,x.x.bs,x.x.x.pins,x.x.x.pin,[{...x.x.x.pins[0],id:"other-attestor"},x.pins[1]]),/non-independent/);});
+test("v261 stale signed terminal denied",t=>{const x=fixture261(t);assert.throws(()=>x.audit(undefined,attest261.checkpointDigest(x.first)),/checkpoint terminal mismatch/);});
+test("v261 same incident count conflicting head denied",t=>{const x=fixture261(t),b=x.make({...x.second.record,sequence:3,previous:attest261.checkpointDigest(x.second),incidentHead:"f".repeat(64)});assert.throws(()=>x.audit([x.first,x.second,b]),/checkpoint rollback or conflict/);});
