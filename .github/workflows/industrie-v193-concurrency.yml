@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v217 historical per-epoch checkpoint trust regressions
+name: PALACO INDUSTRIE v192-v218 epoch-aware incident checkpoint issuance regressions
 
 on:
   push:
@@ -31,6 +31,7 @@ on:
       - "security/v215-*"
       - "security/v216-*"
       - "security/v217-*"
+      - "security/v218-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -57,6 +58,7 @@ on:
       - "tests/v215-*"
       - "tests/v216-*"
       - "tests/v217-*"
+      - "tests/v218-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -138,3 +140,5 @@ jobs:
         run: node --test tests/v216-witness-succession.test.js
       - name: v217 historical per-epoch checkpoint trust and multi-generation regressions
         run: node --test tests/v217-historical-epoch-trust.test.js
+      - name: v218 epoch-aware new signed incident checkpoint issuance regressions
+        run: node --test tests/v218-epoch-checkpoint-issuance.test.js
