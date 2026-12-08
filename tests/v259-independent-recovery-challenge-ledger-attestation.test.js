@@ -446,3 +446,22 @@ test("v263 response from another challenge nonce denied",t=>{const x=fixture263(
 test("v263 duplicate custodian denied",t=>{const x=fixture263(t),s=x.open(),r=x.responses(s);assert.throws(()=>s.complete([r[0],r[0]]),/duplicate custodian/);});
 test("v263 historical archive selection verified",t=>{const x=fixture263(t),s=x.open(1);assert.equal(s.complete(x.responses(s)).artifactSequence,1);});
 test("v263 invalid lifetime denied",t=>{const x=fixture263(t);assert.throws(()=>x.open(2,60001),/invalid challenge lifetime/);});
+
+
+const registry264=require("../security/v264-durable-quarantine-archive-challenge-registry");
+function fixture264(t){
+ const x=fixture262(t),chain=[x.x.first,x.x.second],tip=attest261.checkpointDigest(x.x.second),keys=["durable264-a","durable264-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=custody262.roster(x.p,x.bs,x.ws,x.wp,x.x.pins,x.x.pin,pins);
+ let previous=custody262.genesis(x.z.pin,x.x.pin,pin);
+ const receipts=x.receipts.map(old=>{const record={...old.record,previous,custodianPin:pin},r={record,signatures:keys.map(k=>({custodianId:k.id,signature:sign(null,custody262.payload(record),k.privateKey).toString("base64")}))};previous=custody262.receiptDigest(r);return r;});
+ const file=path.join(path.dirname(x.z.file),"challenge264.sqlite"),db=new registry264.DurableQuarantineChallengeRegistry(file,x.z.pin);db.bootstrap(registry264.genesis(x.z.pin));t.after(()=>db.close());
+ function open(){return db.issue(x.p,x.bs,x.ws,x.wp,x.x.pins,x.x.pin,chain,tip,pins,pin,receipts,x.artifacts,previous,2,30000);}
+ function responses(s){return keys.map(k=>({custodianId:k.id,signature:sign(null,availability263.responsePayload(s.challenge,k.id),k.privateKey).toString("base64"),artifact:Buffer.from("archive-1")}));}
+ function audit(h=db.head()){return registry264.audit(file,x.z.pin,h.digest,h.count);}
+ return {file,db,policy:x.z.pin,open,responses,audit};
+}
+test("v264 verified challenge persists across reopen",t=>{const x=fixture264(t),s=x.open(),v=s.complete(x.responses(s));assert.equal(v.durableConsumptionRecorded,true);const d=new registry264.DurableQuarantineChallengeRegistry(x.file,x.policy);try{assert.equal(d.status(s.challenge),"VERIFIED");assert.equal(x.audit().eventsChecked,3);}finally{d.close();}});
+test("v264 failed challenge permanently consumed",t=>{const x=fixture264(t),s=x.open();assert.throws(()=>s.complete([]),/two custody responses/);assert.equal(x.db.status(s.challenge),"REJECTED");assert.throws(()=>s.complete(x.responses(s)),/consumed/);assert.equal(x.audit().counts.REJECTED,1);});
+test("v264 stale external anchor denied",t=>{const x=fixture264(t),h=x.db.head();x.open();assert.throws(()=>x.audit(h),/external challenge head mismatch/);});
+test("v264 interrupted terminal transaction retains pending evidence state",t=>{const x=fixture264(t),s=x.open(),d=new DatabaseSync(x.file);try{d.exec("CREATE TRIGGER reject_terminal BEFORE UPDATE ON v264_states WHEN NEW.state='VERIFIED' BEGIN SELECT RAISE(ABORT,'synthetic terminal failure'); END;");}finally{d.close();}assert.throws(()=>s.complete(x.responses(s)),/synthetic terminal failure/);assert.equal(x.audit().counts.PENDING,1);assert.throws(()=>s.complete(x.responses(s)),/consumed/);});
+test("v264 verified terminal evidence tampering denied",t=>{const x=fixture264(t),s=x.open();s.complete(x.responses(s));const d=new DatabaseSync(x.file);try{d.exec("UPDATE v264_events SET evidence='null' WHERE state='VERIFIED'");}finally{d.close();}assert.throws(()=>x.audit(),/event digest mismatch/);});
