@@ -586,7 +586,7 @@ function fixture271(t){
  function audit(h=db.head()){return registry271.audit(file,policy,h.digest,h.count);}
  function mutate(sql){const d=new DatabaseSync(file);try{d.exec(sql);}finally{d.close();}}
  const bundle={p:z.p,bundles:z.bs,witnesses:z.ws,witnessPin:z.wp,attestors:z.pins,attestorPin:z.pin,chain,checkpointTip:tip,custodians:pins,custodianPin:pin,receipts,artifacts:x.artifacts,receiptTip:previous};
- return {file,db,policy,open,responses,audit,mutate,bundle};
+ return {file,db,policy,open,responses,audit,mutate,bundle,conflictFile:z.x.file};
 }
 test("v271 verified challenge persists across reopen",t=>{const x=fixture271(t),s=x.open(),v=s.complete(x.responses(s));assert.equal(v.durableConsumptionRecorded,true);const d=new registry271.DurableHistoricalConflictChallengeRegistry(x.file,x.policy);try{assert.equal(d.status(s.challenge),"VERIFIED");assert.equal(x.audit().eventsChecked,3);assert.equal(x.audit().authorization,"DENY");}finally{d.close();}});
 test("v271 failed challenge permanently consumed",t=>{const x=fixture271(t),s=x.open();assert.throws(()=>s.complete([]),/two custody responses/);assert.equal(x.db.status(s.challenge),"REJECTED");assert.throws(()=>s.complete(x.responses(s)),/consumed/);assert.equal(x.audit().counts.REJECTED,1);});
@@ -629,3 +629,16 @@ test("v273 signed conflict identification independent of branch order",t=>{const
 test("v273 nested historical witness key reuse denied",t=>{const x=fixture273(t),old=x.bs[0].bundles[0].witnesses[0];assert.throws(()=>attest273.roster(x.p,x.bs,[{...old,id:"alternate-witness"},x.pins[1]]),/non-independent/);});
 test("v273 stale checkpoint terminal denied",t=>{const x=fixture273(t);assert.throws(()=>x.audit(undefined,x.tip([x.first])),/checkpoint terminal mismatch/);});
 test("v273 false historical prefix denied despite valid signatures",t=>{const x=fixture273(t),a=x.make({...x.first.record,eventCount:1,eventHead:"f".repeat(64)}),b=x.make({...x.second.record,previous:x.tip([a])});assert.throws(()=>x.audit([a,b]),/historical ledger prefix mismatch/);});
+
+const integrity274=require("../security/v274-consolidated-constitutional-evidence-integrity");
+function fixture274(t){
+ const z=fixture273(t),x=z.x,b=x.bundle,c=b.chain[b.chain.length-1].record,h=x.db.head(),chain=[z.first,z.second];
+ const input={conflictFile:x.conflictFile,challengeFile:x.file,policy:x.policy,conflictHead:c.incidentHead,conflictCount:c.incidentCount,challengeHead:h.digest,challengeCount:h.count,bundle:b,witnesses:z.pins,witnessPin:z.pin,chain,terminal:z.tip(chain)};
+ return {input,z,audit(overrides={}){return integrity274.audit({...input,...overrides});}};
+}
+test("v274 consolidated anchored local evidence remains fail closed",t=>{const x=fixture274(t),v=x.audit();assert.equal(v.incidentsChecked,1);assert.equal(v.eventsChecked,3);assert.equal(v.verifiedChallengesChecked,1);assert.equal(v.recoveryBlocked,true);assert.equal(v.atomicCrossRegistrySnapshot,false);assert.equal(v.actualExternalRetentionVerified,false);assert.equal(v.authorization,"DENY");assert.equal(v.releaseAllowed,false);assert.equal(v.reportDigest,x.audit().reportDigest);});
+test("v274 substituted conflict head denied",t=>{const x=fixture274(t);assert.throws(()=>x.audit({conflictHead:"f".repeat(64)}),/terminal quarantine binding mismatch/);});
+test("v274 substituted challenge head denied",t=>{const x=fixture274(t);assert.throws(()=>x.audit({challengeHead:"f".repeat(64)}),/terminal ledger binding mismatch/);});
+test("v274 same registry path denied",t=>{const x=fixture274(t);assert.throws(()=>x.audit({challengeFile:x.input.conflictFile}),/distinct registry paths/);});
+test("v274 unrecognized authority field denied",t=>{const x=fixture274(t);assert.throws(()=>x.audit({authorization:"ALLOW"}),/invalid integration record/);});
+test("v274 historical conflict deletion prevents consolidated result",t=>{const x=fixture274(t),d=new DatabaseSync(x.input.conflictFile);try{d.exec("DELETE FROM v267_incidents");}finally{d.close();}assert.throws(()=>x.audit(),/quarantine history incomplete/);});
