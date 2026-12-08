@@ -139,6 +139,8 @@ jobs:
         run: node --test tests/postgres-authority-archive-protocol-v17.4.test.js
       - name: Verify durable attestation history custody v18.4
         run: node --test tests/postgres-attestation-history-custody-v18.4.test.js
+      - name: Verify signed attestation history privilege drift v18.7
+        run: node --test tests/postgres-attestation-history-privilege-v18.7.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
