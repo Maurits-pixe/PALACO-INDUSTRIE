@@ -303,3 +303,9 @@ test("changed evidence detected",t=>{const x=fixture253(t),r=x.register();x.muta
 test("incorrect external anchor denied",t=>{const x=fixture253(t);assert.throws(()=>x.audit("0".repeat(64),0),/external quarantine head mismatch/);});
 test("active quarantine blocks historical audit before execution",t=>{const x=fixture253(t),r=x.register();assert.throws(()=>quarantine253.auditUnconflictedHistory(x.file,x.p,x.pin,r.digest,1),/quarantine active/);});
 test("empty quarantine permits verified historical audit",t=>{const x=fixture253(t),q=x.x.x,v=quarantine253.auditUnconflictedHistory(x.file,x.p,x.pin,x.g,0,q.file,q.x.x.x.file,q.pin,q.p.pin,q.p.pins,q.p.forbidden,x.x.gate,q.signers,q.signerPin,x.left,x.tip(x.left),x.x.latest);assert.equal(v.quarantineChecked,true);assert.equal(v.historicalRecoveryConditionsChecked,1);});
+
+
+test("quarantine rejects stale empty anchor after incident registration",t=>{const x=fixture253(t);x.register();assert.throws(()=>x.audit(x.g,0),/external quarantine head mismatch/);});
+test("conflict evidence with substituted terminal anchor denied",t=>{const x=fixture253(t);assert.throws(()=>quarantine253.compare(x.p,x.left,x.right,x.tip(x.left),"0".repeat(64)),/checkpoint terminal mismatch/);});
+test("duplicate checkpoint signer cannot establish quarantine evidence",t=>{const x=fixture253(t);x.right[1].signatures[1]={...x.right[1].signatures[0]};assert.throws(()=>x.register(),/invalid checkpoint signature/);assert.equal(x.audit().incidentsChecked,0);});
+test("tampered incident conflict position denied",t=>{const x=fixture253(t),r=x.register();x.mutate("UPDATE v253_incidents SET conflict_sequence=1");assert.throws(()=>x.audit(r.digest,1),/quarantine evidence mismatch/);});
