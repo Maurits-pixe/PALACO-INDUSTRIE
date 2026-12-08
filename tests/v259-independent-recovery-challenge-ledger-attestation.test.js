@@ -368,3 +368,9 @@ test("conflicting signed checkpoints detected deterministically",t=>{const x=fix
 test("compatible prefix not classified as conflict",t=>{const x=fixture259(t);assert.equal(x.compare([x.first],[x.first,x.second]).verdict,"PREFIX_COMPATIBLE_ONLY");});
 test("terminal ledger binding mismatch denied",t=>{const x=fixture259(t);assert.throws(()=>x.audit(undefined,undefined,"0".repeat(64)),/terminal ledger binding mismatch/);});
 test("stale checkpoint cannot hide new challenge",t=>{const x=fixture259(t);x.x.x.open();assert.throws(()=>x.audit(),/external challenge head mismatch/);});
+
+
+test("split view comparison rejects forged conflicting branch",t=>{const x=fixture259(t),b=x.make({...x.second.record,eventHead:"f".repeat(64)});b.signatures[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>x.compare([x.first,x.second],[x.first,b]),/witness signature mismatch/);});
+test("signature reordering is not a split view",t=>{const x=fixture259(t),b=structuredClone(x.second);b.signatures.reverse();assert.equal(x.tip([b]),x.tip([x.second]));const v=x.compare([x.first,x.second],[x.first,b]);assert.equal(v.verdict,"PREFIX_COMPATIBLE_ONLY");assert.equal(v.incidentId,null);});
+test("split view comparison denies substituted terminal pin",t=>{const x=fixture259(t),a=[x.first,x.second];assert.throws(()=>attest259.compare(x.x.x.p,[x.x.b],x.pins,x.pin,a,a,x.tip(a),"0".repeat(64)),/checkpoint terminal mismatch/);});
+test("signed checkpoint with equal count and changed head denied",t=>{const x=fixture259(t),b=x.make({...x.second.record,sequence:3,previous:x.tip([x.second]),eventHead:"f".repeat(64)});assert.throws(()=>x.audit([x.first,x.second,b]),/checkpoint rollback or conflict/);});
