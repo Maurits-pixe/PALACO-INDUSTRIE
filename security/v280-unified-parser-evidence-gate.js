@@ -1,0 +1,32 @@
+"use strict";
+const {createHash}=require("node:crypto");
+const ast=require("./v280-static-ast-import-audit");
+const provenance=require("./v278-independent-parser-provenance");
+const DOMAIN="PALACO-INDUSTRIE/v280/unified-parser-evidence/1";
+const hash=x=>createHash("sha256").update(x).digest("hex");
+function deny(s){throw Error("DENY: "+s);}
+// Host adapter is trusted to return data, not independently authenticated execution.
+// Verify the signed claim first; do not evaluate the supplied parser artifact.
+function audit(root,manifest,sources,manifestPin,parse,reports,reportPin,parserBytes,configurationBytes,expectedParserDigest,expectedConfigurationDigest,pins,witnessPin,claim){
+ const signed=provenance.audit(root,manifest,sources,manifestPin,reports,reportPin,parserBytes,configurationBytes,expectedParserDigest,expectedConfigurationDigest,pins,witnessPin,claim);
+ const observed=ast.audit(root,manifest,sources,manifestPin,parse);
+ if(signed.manifestDigest!==observed.manifestDigest||signed.reportDigest!==observed.adapterEvidenceDigest||signed.configurationDigest!==observed.requestedParserConfigurationDigest||signed.parserReportsChecked!==observed.astReportsChecked)deny("parser evidence convergence mismatch");
+ return Object.freeze({
+  verdict:"SIGNED_CLAIM_AND_HOST_ADAPTER_CONSISTENCY_ONLY",
+  manifestDigest:observed.manifestDigest,
+  adapterEvidenceDigest:observed.adapterEvidenceDigest,
+  configurationBoundReportDigest:observed.configurationBoundReportDigest,
+  parserClaimDigest:signed.parserClaimDigest,
+  convergenceDigest:hash(JSON.stringify([DOMAIN,observed.manifestDigest,observed.configurationBoundReportDigest,observed.adapterEvidenceDigest,signed.parserClaimDigest])),
+  parserWitnessSignaturesChecked:signed.parserWitnessSignaturesChecked,
+  parserReportsChecked:signed.parserReportsChecked,
+  signedClaimsMatchAdapterReport:true,
+  parserProvenanceVerified:false,
+  actualImportsIndependentlyParsed:false,
+  parserConfigurationExecutionVerified:false,
+  externalAnchorIndependentlyAuthenticated:false,
+  runtimeModuleIntegrityVerified:false,
+  authorization:"DENY",executionAllowed:false,releaseAllowed:false
+ });
+}
+module.exports={DOMAIN,audit};
