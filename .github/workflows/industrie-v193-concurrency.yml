@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v216 historical witness succession regressions
+name: PALACO INDUSTRIE v192-v217 historical per-epoch checkpoint trust regressions
 
 on:
   push:
@@ -30,6 +30,7 @@ on:
       - "security/v214-*"
       - "security/v215-*"
       - "security/v216-*"
+      - "security/v217-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -55,6 +56,7 @@ on:
       - "tests/v214-*"
       - "tests/v215-*"
       - "tests/v216-*"
+      - "tests/v217-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -134,3 +136,5 @@ jobs:
         run: node --test tests/v215-incident-checkpoints.test.js
       - name: v216 independent signer succession, revocation and rollback regressions
         run: node --test tests/v216-witness-succession.test.js
+      - name: v217 historical per-epoch checkpoint trust and multi-generation regressions
+        run: node --test tests/v217-historical-epoch-trust.test.js
