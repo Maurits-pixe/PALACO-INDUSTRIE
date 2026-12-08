@@ -14,7 +14,7 @@ function validateResult(v,count,head){
 // Fixed worker, no shell, no inherited NODE_OPTIONS or application environment.
 // Process separation and V8 heap cap are not an OS sandbox or total RSS cap.
 function auditInProcess(args,timeoutMs=30000){
- if(!Array.isArray(args)||args.length!==11||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)deny("invalid runtime request");
+ if(!Array.isArray(args)||args.length!==13||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)deny("invalid runtime request");
  const filename=args[0];
  if(typeof filename!=="string"||!path.isAbsolute(filename)||fs.realpathSync.native(filename)!==filename)deny("unsafe runtime archive path");
  const nonce=randomBytes(32).toString("hex");
