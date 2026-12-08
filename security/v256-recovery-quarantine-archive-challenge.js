@@ -28,7 +28,7 @@ function createChallenge(p,attestors,attestorPin,chain,checkpointTip,custodians,
  if(consumed)deny("challenge already consumed");consumed=true;
  if(performance.now()>=deadline)deny("challenge expired");
  if(!Array.isArray(responses)||responses.length!==2)deny("two custody responses required");
- const seen=new Set();
+ const seen=new Set(),proof=[];
  for(const r of responses){
  exact(r,["custodianId","signature","artifact"]);
  const key=keys.get(r.custodianId);
@@ -40,10 +40,10 @@ function createChallenge(p,attestors,attestorPin,chain,checkpointTip,custodians,
  if(typeof r.signature!=="string"||!/^[A-Za-z0-9+/]{86}==$/.test(r.signature))deny("invalid signature encoding");
  const sig=Buffer.from(r.signature,"base64");
  if(sig.length!==64||sig.toString("base64")!==r.signature||!verify(null,responsePayload(challenge,r.custodianId),key,sig))deny("custody response signature mismatch");
- seen.add(r.custodianId);
+ seen.add(r.custodianId);proof.push(Object.freeze({custodianId:r.custodianId,signature:sig.toString("base64")}));
  if(performance.now()>=deadline)deny("challenge expired");
  }
- return Object.freeze({verdict:"FRESH_SIGNED_RECOVERY_ARCHIVE_RESPONSES_ONLY",responsesChecked:seen.size,artifactSequence:challenge.artifactSequence,artifactDigest:challenge.artifactDigest,receiptTip:challenge.receiptTip,actualExternalRetentionVerified:false,durableConsumptionRecorded:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ return Object.freeze({verdict:"FRESH_SIGNED_RECOVERY_ARCHIVE_RESPONSES_ONLY",responsesChecked:seen.size,responseEvidence:Object.freeze(proof.sort((a,b)=>a.custodianId<b.custodianId?-1:1)),artifactSequence:challenge.artifactSequence,artifactDigest:challenge.artifactDigest,receiptTip:challenge.receiptTip,actualExternalRetentionVerified:false,durableConsumptionRecorded:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
  }
  return Object.freeze({challenge,complete});
 }
