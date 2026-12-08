@@ -572,3 +572,24 @@ test("v270 cross nonce response replay denied",t=>{const x=fixture270(t),a=x.ope
 test("v270 duplicate custodian response denied",t=>{const x=fixture270(t),s=x.open(),r=x.responses(s);assert.throws(()=>s.complete([r[0],r[0]]),/duplicate custodian/);});
 test("v270 historical conflict artifact selection verified",t=>{const x=fixture270(t),s=x.open(1);assert.equal(s.complete(x.responses(s)).artifactSequence,1);});
 test("v270 excessive challenge lifetime denied",t=>{const x=fixture270(t);assert.throws(()=>x.open(2,60001),/invalid challenge lifetime/);});
+
+
+const registry271=require("../security/v271-durable-historical-conflict-challenge-registry");
+function fixture271(t){
+ const x=fixture269(t),z=x.x,chain=[z.first,z.second],tip=attest268.checkpointDigest(z.second),keys=["durable271-a","durable271-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=custody269.roster(z.p,z.bs,z.ws,z.wp,z.pins,z.pin,pins),policy=z.x.pin;
+ let previous=custody269.genesis(policy,z.pin,pin);
+ const receipts=x.receipts.map(old=>{const record={...old.record,previous,custodianPin:pin},r={record,signatures:keys.map(k=>({custodianId:k.id,signature:sign(null,custody269.payload(record),k.privateKey).toString("base64")}))};previous=custody269.receiptDigest(r);return r;});
+ const file=path.join(path.dirname(z.x.file),"challenge271.sqlite"),db=new registry271.DurableHistoricalConflictChallengeRegistry(file,policy);db.bootstrap(registry271.genesis(policy));t.after(()=>db.close());
+ function open(){return db.issue(z.p,z.bs,z.ws,z.wp,z.pins,z.pin,chain,tip,pins,pin,receipts,x.artifacts,previous,2,30000);}
+ function responses(s){return keys.map(k=>({custodianId:k.id,signature:sign(null,availability270.responsePayload(s.challenge,k.id),k.privateKey).toString("base64"),artifact:Buffer.from("conflict-1")}));}
+ function audit(h=db.head()){return registry271.audit(file,policy,h.digest,h.count);}
+ function mutate(sql){const d=new DatabaseSync(file);try{d.exec(sql);}finally{d.close();}}
+ return {file,db,policy,open,responses,audit,mutate};
+}
+test("v271 verified challenge persists across reopen",t=>{const x=fixture271(t),s=x.open(),v=s.complete(x.responses(s));assert.equal(v.durableConsumptionRecorded,true);const d=new registry271.DurableHistoricalConflictChallengeRegistry(x.file,x.policy);try{assert.equal(d.status(s.challenge),"VERIFIED");assert.equal(x.audit().eventsChecked,3);assert.equal(x.audit().authorization,"DENY");}finally{d.close();}});
+test("v271 failed challenge permanently consumed",t=>{const x=fixture271(t),s=x.open();assert.throws(()=>s.complete([]),/two custody responses/);assert.equal(x.db.status(s.challenge),"REJECTED");assert.throws(()=>s.complete(x.responses(s)),/consumed/);assert.equal(x.audit().counts.REJECTED,1);});
+test("v271 stale external anchor denied",t=>{const x=fixture271(t),h=x.db.head();x.open();assert.throws(()=>x.audit(h),/external challenge head mismatch/);});
+test("v271 failed terminal transaction retains pending state",t=>{const x=fixture271(t),s=x.open();x.mutate("CREATE TRIGGER reject_terminal BEFORE UPDATE ON v271_states WHEN NEW.state='VERIFIED' BEGIN SELECT RAISE(ABORT,'synthetic terminal failure'); END;");assert.throws(()=>s.complete(x.responses(s)),/synthetic terminal failure/);assert.equal(x.audit().counts.PENDING,1);assert.throws(()=>s.complete(x.responses(s)),/consumed/);});
+test("v271 tampered terminal evidence denied",t=>{const x=fixture271(t),s=x.open();s.complete(x.responses(s));x.mutate("UPDATE v271_events SET evidence='null' WHERE state='VERIFIED'");assert.throws(()=>x.audit(),/event digest mismatch/);});
+test("v271 failed issue leaves no orphaned state",t=>{const x=fixture271(t),h=x.db.head();x.mutate("CREATE TRIGGER reject_issue BEFORE INSERT ON v271_events BEGIN SELECT RAISE(ABORT,'synthetic issue failure'); END;");assert.throws(()=>x.open(),/synthetic issue failure/);assert.deepEqual(x.db.head(),h);assert.equal(x.audit().total,0);});
