@@ -46,6 +46,7 @@ class RuntimeGenerationRegistry{
  return this.#tx(()=>{
  const old=verifyHead(this.#db,this.#pin,externalHead,externalGeneration);
  
+ if(this.#db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name='v264_leases'").get()&&this.#db.prepare("SELECT nonce FROM v264_leases WHERE state='PENDING' LIMIT 1").get())deny("runtime generation frozen by pending lease");
  assertPrefix(old,g.chain);
  if(v.generation!==externalGeneration+1)deny("exact next runtime generation required");
  const cp=g.chain[g.chain.length-1],evidence=JSON.stringify(cp);
