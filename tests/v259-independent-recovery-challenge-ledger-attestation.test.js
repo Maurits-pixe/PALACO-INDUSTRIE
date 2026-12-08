@@ -480,3 +480,24 @@ test("v265 missing historical custody bundle denied",t=>{const x=fixture265(t);x
 test("v265 duplicate historical custody bundle denied",t=>{const x=fixture265(t);assert.throws(()=>x.audit([x.x.bundle,x.x.bundle]),/duplicate custody bundle/);});
 test("v265 rejected challenge never contributes verified signatures",t=>{const x=fixture265(t),s=x.x.open();assert.throws(()=>s.complete([]),/two custody responses/);const v=x.audit();assert.equal(v.counts.REJECTED,1);assert.equal(v.historicalVerifiedChallengesChecked,0);assert.equal(v.historicalResponseSignaturesChecked,0);});
 test("v265 response replay across challenge nonces denied",t=>{const x=fixture265(t),a=x.x.open(),b=x.x.open();a.complete(x.x.responses(a));b.complete(x.x.responses(b));let first;x.rewrite(r=>{if(r.state==="VERIFIED"){if(first===undefined)first=r.evidence;else r.evidence=first;}});assert.throws(()=>x.audit(),/historical response signature mismatch/);});
+
+
+const attest266=require("../security/v266-independent-quarantine-challenge-ledger-attestation");
+function fixture266(t){
+ const x=fixture264(t),s=x.open();s.complete(x.responses(s));
+ const keys=["ledger266-a","ledger266-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),p=x.bundle.p,bs=[x.bundle],pin=attest266.roster(p,bs,pins),h=x.db.head();
+ function make(record){return {record,signatures:keys.map(k=>({witnessId:k.id,signature:sign(null,attest266.payload(record),k.privateKey).toString("base64")}))};}
+ const first=make({sequence:1,previous:attest266.genesis(x.policy,pin),policy:x.policy,witnessPin:pin,eventCount:0,eventHead:registry264.genesis(x.policy)});
+ const second=make({...first.record,sequence:2,previous:attest266.checkpointDigest(first),eventCount:h.count,eventHead:h.digest});
+ function tip(c){return attest266.checkpointDigest(c[c.length-1]);}
+ function audit(c=[first,second],end=tip(c)){return attest266.auditAttested(x.file,p,x.policy,h.digest,h.count,bs,pins,pin,c,end);}
+ function compare(a,b){return attest266.compare(p,bs,pins,pin,a,b,tip(a),tip(b));}
+ return {x,p,bs,pins,pin,first,second,make,audit,compare,tip};
+}
+test("v266 independent checkpoint witnesses reverify history",t=>{const x=fixture266(t),v=x.audit();assert.equal(v.checkpointsChecked,2);assert.equal(v.witnessSignaturesChecked,4);assert.equal(v.historicalPrefixesReverified,true);assert.equal(v.historicalResponseSignaturesChecked,2);assert.equal(v.authorization,"DENY");});
+test("v266 forged witness signature denied",t=>{const x=fixture266(t);x.second.signatures[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>x.audit(),/witness signature mismatch/);});
+test("v266 signed conflicting histories identified deterministically",t=>{const x=fixture266(t),a=[x.first,x.second],b=[x.first,x.make({...x.second.record,eventHead:"f".repeat(64)})];const v=x.compare(a,b);assert.equal(v.verdict,"CHALLENGE_LEDGER_SPLIT_VIEW");assert.equal(v.incidentId,x.compare(b,a).incidentId);});
+test("v266 old custodian key reuse denied",t=>{const x=fixture266(t);assert.throws(()=>attest266.roster(x.p,x.bs,[{...x.x.bundle.custodians[0],id:"different-witness"},x.pins[1]]),/non-independent/);});
+test("v266 stale checkpoint terminal denied",t=>{const x=fixture266(t);assert.throws(()=>x.audit(undefined,x.tip([x.first])),/checkpoint terminal mismatch/);});
+test("v266 false historical prefix denied despite valid signatures",t=>{const x=fixture266(t),a=x.make({...x.first.record,eventCount:1,eventHead:"f".repeat(64)}),b=x.make({...x.second.record,previous:x.tip([a])});assert.throws(()=>x.audit([a,b]),/historical ledger prefix mismatch/);});
