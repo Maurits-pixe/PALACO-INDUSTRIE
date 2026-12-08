@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v229 historical reconciliation signer succession regressions
+name: PALACO INDUSTRIE v192-v230 epoch-aware reconciliation checkpoint regressions
 
 on:
   push:
@@ -43,6 +43,7 @@ on:
       - "security/v227-*"
       - "security/v228-*"
       - "security/v229-*"
+      - "security/v230-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -81,6 +82,7 @@ on:
       - "tests/v227-*"
       - "tests/v228-*"
       - "tests/v229-*"
+      - "tests/v230-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -186,3 +188,5 @@ jobs:
         run: node --test tests/v228-reconciliation-checkpoint-witnesses.test.js
       - name: v229 dual-roster recovery reconciliation signer succession
         run: node --test tests/v229-reconciliation-witness-succession.test.js
+      - name: v230 epoch-aware reconciliation checkpoints and historical signer enforcement
+        run: node --test tests/v230-epoch-reconciliation-checkpoints.test.js
