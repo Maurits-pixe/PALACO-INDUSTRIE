@@ -74,7 +74,7 @@ class DurableRecoveryChallengeRegistry{
 }
 function audit(file,policy,head,count,historical){
  const db=open(file,true);try{db.exec("BEGIN");const c=db.prepare("PRAGMA integrity_check").all();if(c.length!==1||c[0].integrity_check!=="ok")deny("SQLite integrity failure");
- const v=replay(db,policy,head,count);if(historical!==undefined){if(typeof historical!=="function")deny("invalid historical audit");historical(db.prepare("SELECT sequence,nonce,state,evidence FROM v257_events ORDER BY sequence").all());}return Object.freeze({verdict:v.counts.ISSUED+v.counts.PENDING?"CHALLENGE_RECOVERY_REVIEW_REQUIRED":"ANCHORED_CHALLENGE_HISTORY_ONLY",eventsChecked:count,counts:Object.freeze(v.counts),total:v.total,historicalResponsesReverified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ const v=replay(db,policy,head,count);if(historical!==undefined){if(typeof historical!=="function")deny("invalid historical audit");historical(db.prepare("SELECT sequence,nonce,state,evidence,digest FROM v257_events ORDER BY sequence").all());}return Object.freeze({verdict:v.counts.ISSUED+v.counts.PENDING?"CHALLENGE_RECOVERY_REVIEW_REQUIRED":"ANCHORED_CHALLENGE_HISTORY_ONLY",eventsChecked:count,counts:Object.freeze(v.counts),total:v.total,historicalResponsesReverified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
  }finally{db.close();}
 }
 module.exports={DOMAIN,genesis,DurableRecoveryChallengeRegistry,audit};
