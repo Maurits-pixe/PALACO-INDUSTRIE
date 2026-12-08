@@ -4,6 +4,7 @@ const {createHash,X509Certificate}=require("node:crypto");
 const {performance}=require("node:perf_hooks");
 const {responsePayload,MAX_BYTES}=require("./v221-independent-custody-challenge-response");
 const {DurableCustodyChallengeRegistry}=require("./v222-durable-custody-challenge-registry");
+const {resolvePublicIPv4,pinnedLookup,validateIndependentAnswers}=require("./v224-network-egress-guard");
 const HEX=/^[a-f0-9]{64}$/;
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function deny(s){throw new Error("DENY: "+s);}
@@ -27,13 +28,13 @@ function checkCertificate(host,cert,pin){
  const error=tls.checkServerIdentity(host,cert);if(error)return error;
  try{if(certificatePin(cert.raw)!==pin)return new Error("DENY: SPKI pin mismatch");}catch{return new Error("DENY: invalid peer certificate");}
 }
-function retrieve(endpoint,challenge,timeoutMs){
+function retrieve(endpoint,challenge,timeoutMs,address){
  const payload=Buffer.from(JSON.stringify(challenge),"utf8");
  return new Promise((resolve,reject)=>{
  let settled=false,req,timer;
  const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);if(error){if(req)req.destroy();reject(error);}else resolve(value);};
  try{
- req=https.request(endpoint.url,{method:"POST",agent:false,rejectUnauthorized:true,minVersion:"TLSv1.2",checkServerIdentity:(host,cert)=>checkCertificate(host,cert,endpoint.spkiSha256),headers:{"content-type":"application/json","content-length":payload.length,"accept":"application/octet-stream","accept-encoding":"identity"}},res=>{
+ req=https.request(endpoint.url,{method:"POST",family:4,autoSelectFamily:false,lookup:pinnedLookup(endpoint.hostname,address),agent:false,rejectUnauthorized:true,minVersion:"TLSv1.2",checkServerIdentity:(host,cert)=>checkCertificate(host,cert,endpoint.spkiSha256),headers:{"content-type":"application/json","content-length":payload.length,"accept":"application/octet-stream","accept-encoding":"identity"}},res=>{
  try{
  if(res.statusCode!==200)deny("unexpected HTTP status; redirects forbidden");
  if(res.headers["content-encoding"]&&res.headers["content-encoding"]!=="identity")deny("encoded artifact forbidden");
@@ -55,7 +56,7 @@ function retrieve(endpoint,challenge,timeoutMs){
  });
 }
 // Endpoints and SPKI pins are trusted operator configuration, never evidence-supplied.
-// DNS/private-address egress policy is an external deployment requirement.
+// IPv4 resolution is pinned to the socket; deployment firewall remains required.
 // The caller authenticates the artifact manifest and v220 trust anchors separately.
 async function retrieveIndependentCustody(registry,issueArgs,endpoints,timeoutMs=10000){
  if(!(registry instanceof DurableCustodyChallengeRegistry)||!Array.isArray(issueArgs)||!Array.isArray(endpoints)||endpoints.length!==2||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000)deny("invalid transport configuration");
@@ -67,7 +68,15 @@ async function retrieveIndependentCustody(registry,issueArgs,endpoints,timeoutMs
  const start=performance.now();
  try{
  responsePayload(session.challenge,eps[0].custodianId);
- const outcomes=await Promise.allSettled(eps.map(e=>retrieve(e,session.challenge,timeoutMs)));
+ let dnsTimer;
+ const addresses=await Promise.race([
+ Promise.all(eps.map(e=>resolvePublicIPv4(e.hostname))),
+ new Promise((_,reject)=>{dnsTimer=setTimeout(()=>reject(new Error("DENY: DNS deadline exceeded")),timeoutMs);})
+ ]).finally(()=>clearTimeout(dnsTimer));
+ const selected=validateIndependentAnswers(...addresses);
+ const remaining=Math.floor(timeoutMs-(performance.now()-start));
+ if(remaining<1)deny("transport deadline exceeded during DNS");
+ const outcomes=await Promise.allSettled(eps.map((e,i)=>retrieve(e,session.challenge,remaining,selected[i])));
  if(outcomes.some(o=>o.status!=="fulfilled")||performance.now()-start>timeoutMs)deny("custody transport failed or expired");
  return Object.freeze({...session.complete(outcomes.map(o=>o.value)),transportResponsesChecked:2,authorization:"DENY",releaseAllowed:false});
  }catch(e){
