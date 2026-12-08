@@ -501,3 +501,19 @@ test("v266 signed conflicting histories identified deterministically",t=>{const 
 test("v266 old custodian key reuse denied",t=>{const x=fixture266(t);assert.throws(()=>attest266.roster(x.p,x.bs,[{...x.x.bundle.custodians[0],id:"different-witness"},x.pins[1]]),/non-independent/);});
 test("v266 stale checkpoint terminal denied",t=>{const x=fixture266(t);assert.throws(()=>x.audit(undefined,x.tip([x.first])),/checkpoint terminal mismatch/);});
 test("v266 false historical prefix denied despite valid signatures",t=>{const x=fixture266(t),a=x.make({...x.first.record,eventCount:1,eventHead:"f".repeat(64)}),b=x.make({...x.second.record,previous:x.tip([a])});assert.throws(()=>x.audit([a,b]),/historical ledger prefix mismatch/);});
+
+
+const conflict267=require("../security/v267-historical-checkpoint-conflict-registry");
+function fixture267(t){
+ const x=fixture266(t),pin=conflict267.policy(x.p,x.bs,x.pins,x.pin),g=conflict267.genesis(pin),file=path.join(path.dirname(x.x.file),"conflict267.sqlite"),db=new conflict267.HistoricalCheckpointConflictRegistry(file,pin);db.bootstrap(g);t.after(()=>db.close());
+ const left=[x.first,x.second],right=[x.first,x.make({...x.second.record,eventHead:"f".repeat(64)})];
+ function register(head=g,count=0,a=left,b=right){return db.register(x.p,x.bs,x.pins,x.pin,a,b,x.tip(a),x.tip(b),head,count);}
+ function audit(head=g,count=0){return conflict267.audit(file,x.p,x.bs,x.pins,x.pin,pin,head,count);}
+ return {x,pin,g,file,db,left,right,register,audit};
+}
+test("v267 signed historical conflict persists and replays",t=>{const x=fixture267(t),r=x.register(),v=x.audit(r.digest,1);assert.equal(r.incidentPersisted,true);assert.equal(v.incidentsChecked,1);assert.equal(v.recoveryBlocked,true);assert.equal(v.authorization,"DENY");});
+test("v267 reversed conflict cannot be registered twice",t=>{const x=fixture267(t),r=x.register();assert.throws(()=>x.register(r.digest,1,x.right,x.left),/duplicate conflict/);});
+test("v267 compatible prefix cannot create conflict incident",t=>{const x=fixture267(t);assert.throws(()=>x.register(x.g,0,[x.x.first],x.left),/no signed checkpoint conflict/);});
+test("v267 stale external conflict anchor denied",t=>{const x=fixture267(t);x.register();assert.throws(()=>x.audit(),/external quarantine head mismatch/);});
+test("v267 deleted historical conflict detected",t=>{const x=fixture267(t),r=x.register(),d=new DatabaseSync(x.file);try{d.exec("DELETE FROM v267_incidents");}finally{d.close();}assert.throws(()=>x.audit(r.digest,1),/quarantine history incomplete/);});
+test("v267 failed incident insertion rolls back atomically",t=>{const x=fixture267(t),d=new DatabaseSync(x.file);try{d.exec("CREATE TRIGGER reject_incident BEFORE INSERT ON v267_incidents BEGIN SELECT RAISE(ABORT,'synthetic incident failure'); END;");}finally{d.close();}assert.throws(()=>x.register(),/synthetic incident failure/);assert.equal(x.audit().incidentsChecked,0);});
