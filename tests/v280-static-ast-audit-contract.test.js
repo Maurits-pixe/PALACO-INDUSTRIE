@@ -155,3 +155,28 @@ test("configuration context digest changes with verified source identity",()=>{
  assert.equal(first.requestedParserConfigurationDigest,second.requestedParserConfigurationDigest);
  assert.notEqual(first.configurationBoundReportDigest,second.configurationBoundReportDigest);
 });
+
+test("adapter evidence digest agrees with v277 canonical verifier",()=>{
+ const f=twoModules();
+ const v=run(f,src=>src.startsWith("require")?childImport():empty());
+ const reports=f.manifest.map(m=>({name:m.name,sourceDigest:m.sha256,imports:[...m.dependencies],dynamicImports:0,unsupportedSyntax:0}));
+ const e=require("../security/v277-static-import-evidence-binding").audit(root,f.manifest,f.sources,f.pin,reports,v.adapterEvidenceDigest);
+ assert.equal(e.reportDigest,v.adapterEvidenceDigest);
+ assert.equal(e.actualImportsIndependentlyParsed,false);
+ assert.equal(v.authorization,"DENY");
+});
+test("adapter evidence digest remains canonical across inventory order",()=>{
+ const f=twoModules(),parse=src=>src.startsWith("require")?childImport():empty();
+ const first=run(f,parse);
+ f.sources.reverse();f.manifest.reverse();
+ assert.equal(run(f,parse).adapterEvidenceDigest,first.adapterEvidenceDigest);
+});
+test("adapter evidence digest rejects a different verified source identity",()=>{
+ const f=fixture(),first=run(f,empty);
+ f.sources[0].source+=" ";
+ f.manifest[0].sha256=hash(f.sources[0].source);
+ f.pin=hash(JSON.stringify([DOMAIN,root,f.manifest]));
+ const reports=f.manifest.map(m=>({name:m.name,sourceDigest:m.sha256,imports:[],dynamicImports:0,unsupportedSyntax:0}));
+ assert.throws(()=>require("../security/v277-static-import-evidence-binding").audit(root,f.manifest,f.sources,f.pin,reports,first.adapterEvidenceDigest),/DENY: parser report anchor mismatch/);
+ assert.notEqual(run(f,empty).adapterEvidenceDigest,first.adapterEvidenceDigest);
+});
