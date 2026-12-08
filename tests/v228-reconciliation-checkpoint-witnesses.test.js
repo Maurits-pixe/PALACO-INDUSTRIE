@@ -366,7 +366,7 @@ async function setup228(t){
  function audit(head=checkpoints.head(),trust=witness.trust){
   return checkpoints.audit(head,trust,x.witness.trust,evidence());
  }
- return {...x,witness,checkpoints,evidence,recovered,conflict,candidate,seal,audit};
+ return {...x,publicationWitness:x.witness,witness,checkpoints,evidence,recovered,conflict,candidate,seal,audit};
 }
 test("v228 refuses signing a checkpoint without any signed reconciliation evidence",async t=>{
  const x=await setup228(t);
@@ -390,14 +390,14 @@ test("v228 duplicated signer identity does not satisfy two-witness checkpoint qu
 });
 test("v228 receipt publication witness key cannot be reused for checkpoint signing",async t=>{
  const x=await setup228(t);x.recovered();
- assert.throws(()=>x.checkpoints.candidate(x.checkpoints.head(),x.witness.trust,
-  x.witness.trust,x.evidence()),
+ assert.throws(()=>x.checkpoints.candidate(x.checkpoints.head(),x.publicationWitness.trust,
+  x.publicationWitness.trust,x.evidence()),
  /reconciliation checkpoint witness reuses v225 publication receipt signing key/);
 });
 test("v228 historical v223 signer key cannot be reused by reconciliation checkpoint",async t=>{
  const x=await setup228(t);x.recovered();
  assert.throws(()=>x.checkpoints.candidate(x.checkpoints.head(),x.v.second.trust,
-  x.witness.trust,x.evidence()),
+  x.publicationWitness.trust,x.evidence()),
  /publication key overlaps recovery or historical checkpoint signer/);
 });
 test("v228 forged signature over a different reconciliation digest is denied",async t=>{
@@ -409,7 +409,7 @@ test("v228 forged signature over a different reconciliation digest is denied",as
 test("v228 stale independently pinned predecessor is refused",async t=>{
  const x=await setup228(t);x.recovered();
  assert.throws(()=>x.checkpoints.candidate({revision:0,hash:"0".repeat(64)},
-  x.witness.trust,x.witness.trust,x.evidence()),
+  x.witness.trust,x.publicationWitness.trust,x.evidence()),
  /externally pinned reconciliation checkpoint predecessor mismatch/);
 });
 test("v228 unchanged evidence cannot be signed again without new reconciliation",async t=>{
@@ -440,7 +440,7 @@ test("v228 deleting historic v227 recovery entry fails sealed checkpoint verific
  const anchored=x.checkpoints.head();
  x.checkpoints.db.exec("DELETE FROM v227_reconciliations");
  assert.throws(()=>x.audit(anchored),
- /externally pinned remote recovery reconciliation rollback|missing historical signed reconciliation evidence/);
+ /externally pinned remote recovery reconciliation rollback|missing historical signed reconciliation evidence|historical reconciliation checkpoint history altered/);
 });
 test("v228 deleted signed conflict quarantine fails checkpoint audit",async t=>{
  const x=await setup228(t);x.conflict();x.seal();
@@ -461,7 +461,7 @@ test("v228 re-instantiated checkpoint facade verifies unchanged historical state
  const head=x.checkpoints.head();
  const again=new IndependentReconciliationCheckpoints(
   new DurableRemoteRecoveryReconciliation(new RemoteRecoveryRetriever(x.publication)));
- assert.equal(again.audit(head,x.witness.trust,x.witness.trust,x.evidence()).checkpoints,1);
+ assert.equal(again.audit(head,x.witness.trust,x.publicationWitness.trust,x.evidence()).checkpoints,1);
  assert.equal(x.z.x.registry.state().status,"QUARANTINED");
  assert.equal(x.z.x.journal.db.prepare("SELECT state FROM v212_attempts").get().state,"UNCERTAIN");
 });
