@@ -269,3 +269,9 @@ test("missing recovery signature denied",t=>{const x=fixture250(t),p=x.proposal(
 test("signed recovery for terminal lease denied",t=>{const x=fixture250(t),p=x.proposal(),r=x.x.rows()[0];assert.throws(()=>p.verify(p.make({...p.r,nonce:r.nonce,binding:r.binding})),/target not current pending/);});
 test("reused reviewer key denied",t=>{const x=fixture250(t),p=x.proposal();assert.throws(()=>ledger250.reviewerDigest([p.pins[0],{...p.pins[0],id:"other"}],[]),/non-independent/);});
 test("legacy lease history cannot silently become anchored",t=>{const x=fixture250(t);x.x.run();x.x.mutate("DROP TABLE v250_events; DROP TABLE v250_head");assert.throws(()=>x.x.run(),/legacy lease migration requires review/);});
+
+
+test("recovery reviewer cannot reuse a forbidden runtime key",t=>{const x=fixture250(t),p=x.proposal();const runtime=x.x.x.x.gate.pins[0];assert.throws(()=>ledger250.reviewerDigest([runtime,p.pins[1]],p.forbidden),/non-independent/);});
+test("duplicate recovery signature identity denied",t=>{const x=fixture250(t),p=x.proposal(),v=p.make();v.signatures[1]={...v.signatures[0]};assert.throws(()=>p.verify(v),/invalid recovery signature/);assert.equal(x.audit().pending,1);});
+test("signed recovery with substituted roster denied",t=>{const x=fixture250(t),p=x.proposal();assert.throws(()=>p.verify(p.make({...p.r,roster:"0".repeat(64)})),/recovery anchor mismatch/);assert.equal(x.audit().pending,1);});
+test("signed recovery with substituted ledger head denied",t=>{const x=fixture250(t),p=x.proposal();assert.throws(()=>p.verify(p.make({...p.r,leaseHead:"0".repeat(64)})),/recovery anchor mismatch/);assert.equal(x.audit().pending,1);});
