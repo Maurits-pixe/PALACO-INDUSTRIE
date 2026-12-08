@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v220 authenticated remote epoch receipt retrieval regressions
+name: PALACO INDUSTRIE v192-v221 durable signed offline recovery regressions
 
 on:
   push:
@@ -34,6 +34,7 @@ on:
       - "security/v218-*"
       - "security/v219-*"
       - "security/v220-*"
+      - "security/v221-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -63,6 +64,7 @@ on:
       - "tests/v218-*"
       - "tests/v219-*"
       - "tests/v220-*"
+      - "tests/v221-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -150,3 +152,5 @@ jobs:
         run: node --test tests/v219-independent-epoch-publications.test.js
       - name: v220 mTLS pinned readback and independent source conflict regressions
         run: node --test tests/v220-remote-epoch-retrieval.test.js
+      - name: v221 signed local recovery of interrupted readback and durable conflict
+        run: node --test tests/v221-durable-receipt-recovery.test.js
