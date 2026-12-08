@@ -426,3 +426,23 @@ test("v262 forged signature denied",t=>{const x=fixture262(t);x.receipts[0].sign
 test("v262 changed artifact digest denied",t=>{const x=fixture262(t);x.artifacts[0].digest="0".repeat(64);assert.throws(()=>x.verify(),/receipt binding mismatch/);});
 test("v262 ledger witness key reuse denied",t=>{const x=fixture262(t);assert.throws(()=>custody262.roster(x.p,x.bs,x.ws,x.wp,x.x.pins,x.x.pin,[{...x.ws[0],id:"other-custodian"},x.pins[1]]),/non-independent/);});
 test("v262 stale receipt terminal denied",t=>{const x=fixture262(t);assert.throws(()=>x.verify(undefined,undefined,custody262.receiptDigest(x.receipts[0])),/receipt terminal mismatch/);});
+
+
+const availability263=require("../security/v263-challenge-quarantine-archive-availability");
+function fixture263(t){
+ const x=fixture262(t),chain=[x.x.first,x.x.second],tip=attest261.checkpointDigest(x.x.second),end=custody262.receiptDigest(x.receipts[x.receipts.length-1]);
+ // Generate a dedicated independent roster because the v262 fixture does not export private keys.
+ const keys=["availability263-a","availability263-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=custody262.roster(x.p,x.bs,x.ws,x.wp,x.x.pins,x.x.pin,pins);
+ let previous=custody262.genesis(x.z.pin,x.x.pin,pin);
+ const receipts=x.receipts.map(old=>{const record={...old.record,previous,custodianPin:pin},r={record,signatures:keys.map(k=>({custodianId:k.id,signature:sign(null,custody262.payload(record),k.privateKey).toString("base64")}))};previous=custody262.receiptDigest(r);return r;});
+ function open(seq=2,ttl=30000){return availability263.createChallenge(x.p,x.bs,x.ws,x.wp,x.x.pins,x.x.pin,chain,tip,pins,pin,receipts,x.artifacts,previous,seq,ttl);}
+ function responses(s){return keys.map(k=>({custodianId:k.id,signature:sign(null,availability263.responsePayload(s.challenge,k.id),k.privateKey).toString("base64"),artifact:Buffer.from("archive-"+(s.challenge.artifactSequence-1))}));}
+ return {open,responses};
+}
+test("v263 fresh dual archive response verifies actual supplied bytes",t=>{const x=fixture263(t),s=x.open(),v=s.complete(x.responses(s));assert.equal(v.responsesChecked,2);assert.equal(v.responseEvidence.length,2);assert.equal(v.actualExternalRetentionVerified,false);assert.equal(v.durableConsumptionRecorded,false);assert.equal(v.authorization,"DENY");});
+test("v263 same size altered archive denied and challenge consumed",t=>{const x=fixture263(t),s=x.open(),r=x.responses(s);r[0].artifact=Buffer.from("archive-X");assert.throws(()=>s.complete(r),/artifact digest mismatch/);assert.throws(()=>s.complete(x.responses(s)),/already consumed/);});
+test("v263 response from another challenge nonce denied",t=>{const x=fixture263(t),a=x.open(),b=x.open();assert.throws(()=>b.complete(x.responses(a)),/response signature mismatch/);});
+test("v263 duplicate custodian denied",t=>{const x=fixture263(t),s=x.open(),r=x.responses(s);assert.throws(()=>s.complete([r[0],r[0]]),/duplicate custodian/);});
+test("v263 historical archive selection verified",t=>{const x=fixture263(t),s=x.open(1);assert.equal(s.complete(x.responses(s)).artifactSequence,1);});
+test("v263 invalid lifetime denied",t=>{const x=fixture263(t);assert.throws(()=>x.open(2,60001),/invalid challenge lifetime/);});
