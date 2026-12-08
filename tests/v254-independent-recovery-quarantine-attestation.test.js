@@ -317,3 +317,9 @@ test("runtime signer identity reuse denied",t=>{const x=fixture254(t);assert.thr
 test("deleted quarantine evidence denied",t=>{const x=fixture254(t);x.x.mutate("DELETE FROM v253_incidents");assert.throws(()=>x.audit(),/quarantine history incomplete/);});
 test("wrong terminal incident anchor denied",t=>{const x=fixture254(t);assert.throws(()=>x.audit(undefined,undefined,"0".repeat(64)),/terminal quarantine binding mismatch/);});
 test("signed empty checkpoint cannot hide existing incident",t=>{const x=fixture254(t);assert.throws(()=>x.audit([x.first],attest254.checkpointDigest(x.first),x.x.g,0),/external quarantine head mismatch/);});
+
+
+test("quarantine attestation digest is invariant to signature order",t=>{const x=fixture254(t),tip=attest254.checkpointDigest(x.second);x.second.signatures.reverse();assert.equal(attest254.checkpointDigest(x.second),tip);assert.equal(x.audit().attestorSignaturesChecked,4);});
+test("attestor cannot reuse recovery reviewer key under another identity",t=>{const x=fixture254(t);assert.throws(()=>attest254.roster(x.x.p,[{...x.x.p.reviewers[0],id:"other-attestor"},x.pins[1]]),/non-independent/);});
+test("valid signatures cannot substitute historical policy",t=>{const x=fixture254(t),b=x.make({...x.second.record,policy:"0".repeat(64)});assert.throws(()=>x.audit([x.first,b]),/checkpoint continuity mismatch/);});
+test("valid signatures cannot substitute attestor roster",t=>{const x=fixture254(t),b=x.make({...x.second.record,attestorPin:"0".repeat(64)});assert.throws(()=>x.audit([x.first,b]),/checkpoint continuity mismatch/);});
