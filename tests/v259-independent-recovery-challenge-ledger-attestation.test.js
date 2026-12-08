@@ -407,3 +407,22 @@ test("v261 duplicate attestor denied",t=>{const x=fixture261(t);x.second.signatu
 test("v261 ledger witness key reuse denied",t=>{const x=fixture261(t);assert.throws(()=>attest261.roster(x.x.p,x.x.bs,x.x.x.pins,x.x.x.pin,[{...x.x.x.pins[0],id:"other-attestor"},x.pins[1]]),/non-independent/);});
 test("v261 stale signed terminal denied",t=>{const x=fixture261(t);assert.throws(()=>x.audit(undefined,attest261.checkpointDigest(x.first)),/checkpoint terminal mismatch/);});
 test("v261 same incident count conflicting head denied",t=>{const x=fixture261(t),b=x.make({...x.second.record,sequence:3,previous:attest261.checkpointDigest(x.second),incidentHead:"f".repeat(64)});assert.throws(()=>x.audit([x.first,x.second,b]),/checkpoint rollback or conflict/);});
+
+
+const custody262=require("../security/v262-independent-challenge-quarantine-custody");
+function fixture262(t){
+ const x=fixture261(t),z=x.x,p=z.p,bs=z.bs,ws=z.x.pins,wp=z.x.pin,keys=["challenge-custodian-a","challenge-custodian-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=custody262.roster(p,bs,ws,wp,x.pins,x.pin,pins),chain=[x.first,x.second],tip=attest261.checkpointDigest(x.second);
+ const artifacts=chain.map((_,i)=>({digest:createHash("sha256").update("archive-"+i).digest("hex"),bytes:9}));
+ function make(record){return {record,signatures:keys.map(k=>({custodianId:k.id,signature:sign(null,custody262.payload(record),k.privateKey).toString("base64")}))};}
+ let previous=custody262.genesis(z.pin,x.pin,pin);const receipts=[];
+ for(let i=0;i<chain.length;i++){const c=chain[i],a=artifacts[i],r=make({sequence:i+1,previous,policy:z.pin,attestorPin:x.pin,custodianPin:pin,checkpointDigest:attest261.checkpointDigest(c),incidentCount:c.record.incidentCount,incidentHead:c.record.incidentHead,artifactDigest:a.digest,artifactBytes:a.bytes});receipts.push(r);previous=custody262.receiptDigest(r);}
+ function verify(rs=receipts,as=artifacts,end=previous){return custody262.verifyCustody(p,bs,ws,wp,x.pins,x.pin,chain,tip,pins,pin,rs,as,end);}
+ return {x,z,p,bs,ws,wp,pins,pin,receipts,artifacts,make,verify};
+}
+test("v262 dual signed custody receipts verify without claiming actual retention",t=>{const x=fixture262(t),v=x.verify();assert.equal(v.receiptsChecked,2);assert.equal(v.custodySignaturesChecked,4);assert.equal(v.actualExternalRetentionVerified,false);assert.equal(v.authorization,"DENY");});
+test("v262 missing receipt denied",t=>{const x=fixture262(t);assert.throws(()=>x.verify(x.receipts.slice(1)),/incomplete custody coverage/);});
+test("v262 forged signature denied",t=>{const x=fixture262(t);x.receipts[0].signatures[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>x.verify(),/custody signature mismatch/);});
+test("v262 changed artifact digest denied",t=>{const x=fixture262(t);x.artifacts[0].digest="0".repeat(64);assert.throws(()=>x.verify(),/receipt binding mismatch/);});
+test("v262 ledger witness key reuse denied",t=>{const x=fixture262(t);assert.throws(()=>custody262.roster(x.p,x.bs,x.ws,x.wp,x.x.pins,x.x.pin,[{...x.ws[0],id:"other-custodian"},x.pins[1]]),/non-independent/);});
+test("v262 stale receipt terminal denied",t=>{const x=fixture262(t);assert.throws(()=>x.verify(undefined,undefined,custody262.receiptDigest(x.receipts[0])),/receipt terminal mismatch/);});
