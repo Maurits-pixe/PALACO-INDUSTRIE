@@ -332,3 +332,9 @@ test("attestor key reuse denied",t=>{const x=fixture255(t);assert.throws(()=>cus
 test("runtime identity reuse denied",t=>{const x=fixture255(t);assert.throws(()=>custody255.roster(x.x.x.p,x.x.pins,x.x.pin,[{...x.pins[0],id:x.x.x.p.runtimePins[0].id},x.pins[1]]),/non-independent/);});
 test("oversized artifact denied",t=>{const x=fixture255(t);assert.throws(()=>custody255.payload({...x.receipts[0].record,artifactBytes:128000001}),/invalid receipt bounds/);});
 test("signature ordering does not change receipt digest",t=>{const x=fixture255(t),d=custody255.receiptDigest(x.receipts[0]);x.receipts[0].signatures.reverse();assert.equal(custody255.receiptDigest(x.receipts[0]),d);assert.equal(x.verify().receiptsChecked,2);});
+
+
+test("custody rejects additional unsigned receipt fields",t=>{const x=fixture255(t);x.receipts[0].record.extra=true;assert.throws(()=>x.verify(),/invalid custody record/);});
+test("custody rejects additional unsigned signature fields",t=>{const x=fixture255(t);x.receipts[0].signatures[0].extra=true;assert.throws(()=>x.verify(),/invalid custody record/);});
+test("custody rejects substituted external custodian roster anchor",t=>{const x=fixture255(t);assert.throws(()=>x.verify(undefined,undefined,undefined,undefined,"0".repeat(64)),/custodian anchor mismatch/);});
+test("custody rejects signed checkpoint substitution",t=>{const x=fixture255(t);x.receipts[1]=x.make({...x.receipts[1].record,checkpointDigest:attest254.checkpointDigest(x.chain[0])});assert.throws(()=>x.verify(),/receipt binding mismatch/);});
