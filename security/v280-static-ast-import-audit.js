@@ -40,10 +40,12 @@ function audit(root,manifest,sources,manifestPin,parse){
  // Capture and revalidate a detached inventory before invoking any parser callback.
  const snapshotManifest=manifest.map(m=>({name:m.name,sha256:m.sha256,dependencies:[...m.dependencies],domain:m.domain}));
  const snapshotSources=sources.map(s=>({name:s.name,source:s.source}));
- source.audit(root,snapshotManifest,snapshotSources,manifestPin);
+ const verifiedSnapshot=source.audit(root,snapshotManifest,snapshotSources,manifestPin);
+ if(snapshotSources.length>64||verifiedSnapshot.sourceBytesChecked>2000000)deny("AST analysis budget exceeded");
+ if(verifiedSnapshot.manifestDigest!==v.manifestDigest||verifiedSnapshot.modulesChecked!==v.modulesChecked||verifiedSnapshot.sourceBytesChecked!==v.sourceBytesChecked)deny("snapshot verification mismatch");
  const rows=[],map=new Map(snapshotManifest.map(m=>[m.name,m]));
  for(const s of snapshotSources){const ast=parse(s.source,{ecmaVersion:2024,sourceType:"script"}),imports=extract(ast);if(JSON.stringify(imports)!==JSON.stringify([...map.get(s.name).dependencies].sort()))deny("AST import mismatch");rows.push([s.name,imports]);}
  rows.sort((a,b)=>a[0]<b[0]?-1:1);
- return Object.freeze({...v,verdict:"HOST_ADAPTER_AST_CONSISTENCY_ONLY",astReportDigest:hash(JSON.stringify([DOMAIN,v.manifestDigest,rows])),astReportsChecked:rows.length,adapterReportedImportsMatch:true,actualImportsIndependentlyParsed:false,parserProvenanceVerified:false,runtimeModuleIntegrityVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ return Object.freeze({...verifiedSnapshot,verdict:"HOST_ADAPTER_AST_CONSISTENCY_ONLY",astReportDigest:hash(JSON.stringify([DOMAIN,verifiedSnapshot.manifestDigest,rows])),astReportsChecked:rows.length,adapterReportedImportsMatch:true,actualImportsIndependentlyParsed:false,parserProvenanceVerified:false,runtimeModuleIntegrityVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
 }
 module.exports={DOMAIN,extract,audit};
