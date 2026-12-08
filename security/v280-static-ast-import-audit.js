@@ -1,6 +1,7 @@
 "use strict";
 const {createHash}=require("node:crypto");
 const source=require("./v276-constitutional-source-integrity-gate");
+const evidence=require("./v277-static-import-evidence-binding");
 const DOMAIN="PALACO-INDUSTRIE/v280/static-ast-import-audit/1";
 function deny(s){throw Error("DENY: "+s);}
 function hash(s){return createHash("sha256").update(s).digest("hex");}
@@ -50,7 +51,9 @@ function audit(root,manifest,sources,manifestPin,parse){
  for(const s of snapshotSources){const ast=parse(s.source,{...CONFIGURATION}),imports=extract(ast);if(JSON.stringify(imports)!==JSON.stringify([...map.get(s.name).dependencies].sort()))deny("AST import mismatch");rows.push([s.name,imports]);}
  rows.sort((a,b)=>a[0]<b[0]?-1:1);
  const astReportDigest=hash(JSON.stringify([DOMAIN,verifiedSnapshot.manifestDigest,rows]));
+ const normalizedReports=rows.map(([name,imports])=>({name,sourceDigest:map.get(name).sha256,imports,dynamicImports:0,unsupportedSyntax:0}));
+ const adapterEvidenceDigest=hash(JSON.stringify([evidence.DOMAIN,verifiedSnapshot.manifestDigest,normalizedReports]));
  const configurationBoundReportDigest=hash(JSON.stringify([CONTEXT_DOMAIN,verifiedSnapshot.manifestDigest,astReportDigest,CONFIGURATION_DIGEST]));
- return Object.freeze({...verifiedSnapshot,verdict:"HOST_ADAPTER_AST_CONSISTENCY_ONLY",astReportDigest,requestedParserConfigurationDigest:CONFIGURATION_DIGEST,configurationBoundReportDigest,parserConfigurationExecutionVerified:false,astReportsChecked:rows.length,adapterReportedImportsMatch:true,actualImportsIndependentlyParsed:false,parserProvenanceVerified:false,runtimeModuleIntegrityVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ return Object.freeze({...verifiedSnapshot,verdict:"HOST_ADAPTER_AST_CONSISTENCY_ONLY",astReportDigest,adapterEvidenceDigest,requestedParserConfigurationDigest:CONFIGURATION_DIGEST,configurationBoundReportDigest,parserConfigurationExecutionVerified:false,astReportsChecked:rows.length,adapterReportedImportsMatch:true,actualImportsIndependentlyParsed:false,parserProvenanceVerified:false,runtimeModuleIntegrityVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
 }
 module.exports={DOMAIN,extract,audit};
