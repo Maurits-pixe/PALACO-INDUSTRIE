@@ -101,6 +101,9 @@ class RemoteEpochRetriever{
   if(this.db.prepare("SELECT 1 FROM v220_retrievals WHERE publication_id=? AND witness_id=?")
     .get(publicationId,identity.witnessId))
    deny("repeated remote receipt lookup prohibited");
+  if(this.db.prepare("SELECT 1 FROM v220_retrievals WHERE spki_pin=? AND witness_id<>?")
+    .get(identity.spkiPin,identity.witnessId))
+   deny("independent remote witnesses must use distinct pinned TLS keys");
   // Burn retrieval challenge before performing network I/O; no retry on timeout.
   this.db.prepare("INSERT INTO v220_retrievals VALUES(?,?,?,?,'UNCERTAIN',NULL,NULL,NULL,NULL)")
    .run(challenge,publicationId,identity.witnessId,identity.spkiPin);
