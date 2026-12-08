@@ -6,7 +6,7 @@ const custody=require("./v255-independent-recovery-quarantine-custody");
 const quarantine=require("./v253-recovery-checkpoint-quarantine");
 const DOMAIN="PALACO-INDUSTRIE/v258/historical-response-evidence/1";
 function deny(s){throw Error("DENY: "+s);}
-function auditResponses(file,policy,head,count,bundles){
+function auditResponses(file,policy,head,count,bundles,historical){
  if(!Array.isArray(bundles)||bundles.length>1000)deny("invalid historical custody bundle count");
  const map=new Map();
  for(const b of structuredClone(bundles)){
@@ -38,6 +38,7 @@ function auditResponses(file,policy,head,count,bundles){
  checked++;
  }
  }
+ if(historical!==undefined){if(typeof historical!=="function")deny("invalid historical audit");historical(Object.freeze([registry.genesis(policy),...events.map(e=>e.digest)]));}
  });
  if(used.size!==map.size||checked!==a.counts.VERIFIED||issued!==a.total)deny("historical response coverage mismatch");
  return Object.freeze({...a,historicalResponsesReverified:true,historicalResponseSignaturesChecked:signatures,historicalVerifiedChallengesChecked:checked,historicalCustodyBundlesChecked:used.size,historicalArtifactBytesReverified:false,historicalDeadlineIndependentlyVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
