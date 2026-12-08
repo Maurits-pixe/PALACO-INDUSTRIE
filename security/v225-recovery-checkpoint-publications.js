@@ -69,8 +69,9 @@ class RecoveryCheckpointPublications{
   return Object.freeze({sequence:row?.sequence??0,hash:row?.event_hash??
     genesis(this.registerId,v222Pin.hash)});
  }
- _sourceSeparation(trust){
+ _sourceSeparation(trust,receiptTrust){
   const candidate=keys(trust),retired=new Set();
+  for(const entry of keys(receiptTrust).values())retired.add(entry.fp);
   const successor=this.checkpoints.succession;
   for(const entry of keys(successor.initialTrust).values())retired.add(entry.fp);
   for(const roster of successor.state().rosters){
@@ -93,7 +94,7 @@ class RecoveryCheckpointPublications{
   return row?{...row,checkpoint:JSON.parse(row.checkpoint_json)}:null;
  }
  receive(packet,trust,externalHead,v224Pin,v223Pin,v222Pin,receiptTrust,pins){
-  this._sourceSeparation(trust);
+  this._sourceSeparation(trust,receiptTrust);
   const receipt=verifyReceipt(packet,trust);
   this._chain(v224Pin,v223Pin,v222Pin,receiptTrust,pins);
   if(receipt.registerId!==this.registerId)deny("receipt register mismatch");
@@ -134,7 +135,7 @@ class RecoveryCheckpointPublications{
   }catch(error){this.db.exec("ROLLBACK");throw error;}
  }
  audit(externalHead,trust,v224Pin,v223Pin,v222Pin,receiptTrust,pins){
-  this._sourceSeparation(trust);
+  this._sourceSeparation(trust,receiptTrust);
   this._chain(v224Pin,v223Pin,v222Pin,receiptTrust,pins);
   const rows=this.db.prepare("SELECT * FROM v225_events ORDER BY sequence").all();
   const stored=this.db.prepare("SELECT * FROM v225_receipts").all();
