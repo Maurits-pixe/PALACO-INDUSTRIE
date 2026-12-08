@@ -75,3 +75,51 @@ test("parser cannot remove remaining verified inventory entries",()=>{
  const v=run(f,()=>{if(++calls===1){f.sources.pop();return childImport();}return empty();});
  assert.equal(calls,2);assert.equal(v.astReportsChecked,2);
 });
+
+test("snapshot report digest matches independently constructed canonical envelope",()=>{
+ const f=twoModules();
+ const v=run(f,src=>src===f.sources[0].source?childImport():empty());
+ const expected=hash(JSON.stringify([require("../security/v280-static-ast-import-audit").DOMAIN,f.pin,[[root,["v901-child.js"]],["v901-child.js",[]]]]));
+ assert.equal(v.astReportDigest,expected);
+ assert.equal(v.manifestDigest,f.pin);
+ assert.equal(v.modulesChecked,2);
+ assert.equal(v.sourceBytesChecked,f.sources.reduce((n,s)=>n+Buffer.byteLength(s.source),0));
+});
+test("inventory permutation preserves canonical snapshot report",()=>{
+ const f=twoModules();
+ const parse=src=>src.startsWith("require")?childImport():empty();
+ const first=run(f,parse);
+ f.sources.reverse();f.manifest.reverse();
+ const second=run(f,parse);
+ assert.equal(first.astReportDigest,second.astReportDigest);
+ assert.equal(first.manifestDigest,second.manifestDigest);
+});
+test("changed verified source bytes change the snapshot report digest",()=>{
+ const f=fixture(),first=run(f,empty);
+ f.sources[0].source+=" ";
+ f.manifest[0].sha256=hash(f.sources[0].source);
+ f.pin=hash(JSON.stringify([DOMAIN,root,f.manifest]));
+ const second=run(f,empty);
+ assert.notEqual(first.astReportDigest,second.astReportDigest);
+ assert.notEqual(first.manifestDigest,second.manifestDigest);
+});
+test("callback mutation cannot alter the snapshot report envelope",()=>{
+ const f=twoModules();
+ const parse=src=>src.startsWith("require")?childImport():empty();
+ const baseline=run(f,parse);
+ const actual=run(f,src=>{
+  f.manifest[0].sha256="0".repeat(64);
+  f.sources[0].name="v999-other.js";
+  f.sources[1].source="replaced";
+  return parse(src);
+ });
+ assert.deepEqual(actual,baseline);
+});
+test("snapshot byte budget rejects before parser invocation",()=>{
+ const f=fixture();f.sources[0].source=" ".repeat(2000001);
+ f.manifest[0].sha256=hash(f.sources[0].source);
+ f.pin=hash(JSON.stringify([DOMAIN,root,f.manifest]));
+ let calls=0;
+ assert.throws(()=>run(f,()=>{calls++;return empty();}),/DENY: AST analysis budget exceeded/);
+ assert.equal(calls,0);
+});
