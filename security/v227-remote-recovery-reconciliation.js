@@ -37,13 +37,18 @@ class DurableRemoteRecoveryReconciliation{
    original_event_hash TEXT NOT NULL,original_packet_json TEXT NOT NULL,
    conflicting_packet_json TEXT NOT NULL,
    conflicting_proof_json TEXT NOT NULL,conflicting_signature TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS v227_conflicts(
+   singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+   conflict_hash TEXT NOT NULL,challenge TEXT NOT NULL
   );`);
  }
  head(){
   const last=this.db.prepare(
    "SELECT sequence,reconciliation_hash FROM v227_reconciliations ORDER BY sequence DESC LIMIT 1").get();
+  const conflict=this.db.prepare("SELECT conflict_hash FROM v227_conflicts WHERE singleton=1").get();
   return Object.freeze({sequence:last?.sequence??0,hash:last?.reconciliation_hash??
-   genesis(this.registerId)});
+   genesis(this.registerId),conflictHash:conflict?.conflict_hash??null});
  }
  status(challenge){
   const row=this.db.prepare("SELECT outcome FROM v226_retrievals WHERE challenge=?").get(hex(challenge));
@@ -110,6 +115,10 @@ class DurableRemoteRecoveryReconciliation{
      "SIGNED_READBACK_PACKET_SPLIT_VIEW",challenge,old.row.event_hash,
      old.row.packet_json,JSON.stringify(reply.packet),
      JSON.stringify(reply.proof),reply.signature);
+    const conflictHash=sha(enc([DOMAIN,"SIGNED_CONFLICT",this.registerId,
+     challenge,old.row.event_hash,old.row.packet_json,JSON.stringify(reply.packet),
+     JSON.stringify(reply.proof),reply.signature]));
+    this.db.prepare("INSERT INTO v227_conflicts VALUES(1,?,?)").run(conflictHash,challenge);
     this.db.exec("COMMIT");
    }catch(e){this.db.exec("ROLLBACK");throw e;}
    return Object.freeze({verdict:"SIGNED_REMOTE_READBACK_SPLIT_VIEW_QUARANTINED",
@@ -184,13 +193,21 @@ class DurableRemoteRecoveryReconciliation{
     deny("historical signed reconciliation hash altered");
    predecessor=digest;
   }
+  const conflict=this.db.prepare("SELECT * FROM v227_conflicts WHERE singleton=1").get();
   if(!obj(externalHead)||externalHead.sequence!==rows.length||
-     externalHead.hash!==predecessor)
+     externalHead.hash!==predecessor||
+     externalHead.conflictHash!==(conflict?.conflict_hash??null))
    deny("externally pinned remote recovery reconciliation rollback");
   const q=this.db.prepare("SELECT * FROM v227_quarantine WHERE singleton=1").get();
+  if(Boolean(conflict)!==Boolean(q))
+   deny("signed recovery quarantine removed or conflict marker altered");
   if(q){
+   const expectedConflict=sha(enc([DOMAIN,"SIGNED_CONFLICT",this.registerId,
+    q.challenge,q.original_event_hash,q.original_packet_json,
+    q.conflicting_packet_json,q.conflicting_proof_json,q.conflicting_signature]));
    if(q.reason!=="SIGNED_READBACK_PACKET_SPLIT_VIEW"||
-      q.original_packet_json===q.conflicting_packet_json)
+      q.original_packet_json===q.conflicting_packet_json||
+      conflict.challenge!==q.challenge||conflict.conflict_hash!==expectedConflict)
     deny("signed readback split-view quarantine altered");
    const journal=this.db.prepare("SELECT * FROM v226_retrievals WHERE challenge=?")
     .get(q.challenge);
