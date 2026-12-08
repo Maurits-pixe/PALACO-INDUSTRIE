@@ -453,8 +453,8 @@ test("v227 removed split-view quarantine cannot survive historical audit",async 
   x.witness.trust,x.retrievalAnchors());
  const anchor=x.recovery.head();
  x.recovery.db.exec("DELETE FROM v227_quarantine");
- assert.notEqual(x.recovery.status(c).verdict,"SIGNED_REMOTE_RECOVERY_CONFLICT_QUARANTINED");
- assert.equal(x.recovery.audit(anchor,x.witness.trust,x.retrievalAnchors()).authorization,"DENY");
+ assert.throws(()=>x.recovery.audit(anchor,x.witness.trust,x.retrievalAnchors()),
+  /signed recovery quarantine removed or conflict marker altered/);
 });
 test("v227 persistent recovery facade restart retains signed historical evidence",async t=>{
  const x=await setup227(t),packet=signed225(x.cp,x.witness),c=burned227(x,packet);
