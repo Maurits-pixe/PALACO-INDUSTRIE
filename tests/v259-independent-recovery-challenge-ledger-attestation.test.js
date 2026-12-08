@@ -585,7 +585,8 @@ function fixture271(t){
  function responses(s){return keys.map(k=>({custodianId:k.id,signature:sign(null,availability270.responsePayload(s.challenge,k.id),k.privateKey).toString("base64"),artifact:Buffer.from("conflict-1")}));}
  function audit(h=db.head()){return registry271.audit(file,policy,h.digest,h.count);}
  function mutate(sql){const d=new DatabaseSync(file);try{d.exec(sql);}finally{d.close();}}
- return {file,db,policy,open,responses,audit,mutate};
+ const bundle={p:z.p,bundles:z.bs,witnesses:z.ws,witnessPin:z.wp,attestors:z.pins,attestorPin:z.pin,chain,checkpointTip:tip,custodians:pins,custodianPin:pin,receipts,artifacts:x.artifacts,receiptTip:previous};
+ return {file,db,policy,open,responses,audit,mutate,bundle};
 }
 test("v271 verified challenge persists across reopen",t=>{const x=fixture271(t),s=x.open(),v=s.complete(x.responses(s));assert.equal(v.durableConsumptionRecorded,true);const d=new registry271.DurableHistoricalConflictChallengeRegistry(x.file,x.policy);try{assert.equal(d.status(s.challenge),"VERIFIED");assert.equal(x.audit().eventsChecked,3);assert.equal(x.audit().authorization,"DENY");}finally{d.close();}});
 test("v271 failed challenge permanently consumed",t=>{const x=fixture271(t),s=x.open();assert.throws(()=>s.complete([]),/two custody responses/);assert.equal(x.db.status(s.challenge),"REJECTED");assert.throws(()=>s.complete(x.responses(s)),/consumed/);assert.equal(x.audit().counts.REJECTED,1);});
@@ -593,3 +594,17 @@ test("v271 stale external anchor denied",t=>{const x=fixture271(t),h=x.db.head()
 test("v271 failed terminal transaction retains pending state",t=>{const x=fixture271(t),s=x.open();x.mutate("CREATE TRIGGER reject_terminal BEFORE UPDATE ON v271_states WHEN NEW.state='VERIFIED' BEGIN SELECT RAISE(ABORT,'synthetic terminal failure'); END;");assert.throws(()=>s.complete(x.responses(s)),/synthetic terminal failure/);assert.equal(x.audit().counts.PENDING,1);assert.throws(()=>s.complete(x.responses(s)),/consumed/);});
 test("v271 tampered terminal evidence denied",t=>{const x=fixture271(t),s=x.open();s.complete(x.responses(s));x.mutate("UPDATE v271_events SET evidence='null' WHERE state='VERIFIED'");assert.throws(()=>x.audit(),/event digest mismatch/);});
 test("v271 failed issue leaves no orphaned state",t=>{const x=fixture271(t),h=x.db.head();x.mutate("CREATE TRIGGER reject_issue BEFORE INSERT ON v271_events BEGIN SELECT RAISE(ABORT,'synthetic issue failure'); END;");assert.throws(()=>x.open(),/synthetic issue failure/);assert.deepEqual(x.db.head(),h);assert.equal(x.audit().total,0);});
+
+const evidence272=require("../security/v272-historical-conflict-challenge-response-evidence");
+function fixture272(t){
+ const x=fixture271(t);
+ function audit(bs=[x.bundle],h=x.db.head(),callback){return evidence272.auditResponses(x.file,x.policy,h.digest,h.count,bs,callback);}
+ function rewrite(fn){const d=new DatabaseSync(x.file);try{const rows=d.prepare("SELECT * FROM v271_events ORDER BY sequence").all();let prev=registry271.genesis(x.policy);for(const r of rows){fn(r);const digest=createHash("sha256").update(JSON.stringify([registry271.DOMAIN,"EVENT",r.sequence,prev,r.nonce,r.binding,r.state,r.evidence])).digest("hex");d.prepare("UPDATE v271_events SET previous=?,evidence=?,digest=? WHERE sequence=?").run(prev,r.evidence,digest,r.sequence);prev=digest;}d.prepare("UPDATE v271_head SET digest=?").run(prev);}finally{d.close();}}
+ return {x,audit,rewrite};
+}
+test("v272 historical conflict signatures independently reverified",t=>{const x=fixture272(t),s=x.x.open();s.complete(x.x.responses(s));const v=x.audit();assert.equal(v.historicalResponsesReverified,true);assert.equal(v.historicalResponseSignaturesChecked,2);assert.equal(v.historicalArtifactBytesReverified,false);assert.equal(v.historicalDeadlineIndependentlyVerified,false);assert.equal(v.authorization,"DENY");});
+test("v272 forged historical signature denied despite rehashed events",t=>{const x=fixture272(t),s=x.x.open();s.complete(x.x.responses(s));x.rewrite(r=>{if(r.state==="VERIFIED"){const p=JSON.parse(r.evidence);p[0].signature=Buffer.alloc(64).toString("base64");r.evidence=JSON.stringify(p);}});assert.throws(()=>x.audit(),/historical response signature mismatch/);});
+test("v272 missing historical custody bundle denied",t=>{const x=fixture272(t);x.x.open();assert.throws(()=>x.audit([]),/bundle missing/);});
+test("v272 unused custody bundle prevents prefix callback",t=>{const x=fixture272(t);let called=false;assert.throws(()=>x.audit(undefined,undefined,()=>{called=true;}),/coverage mismatch/);assert.equal(called,false);});
+test("v272 rejected challenge contributes no verified signatures",t=>{const x=fixture272(t),s=x.x.open();assert.throws(()=>s.complete([]),/two custody responses/);const v=x.audit();assert.equal(v.counts.REJECTED,1);assert.equal(v.historicalResponseSignaturesChecked,0);});
+test("v272 historical response replay across challenge nonces denied",t=>{const x=fixture272(t),a=x.x.open(),b=x.x.open();a.complete(x.x.responses(a));b.complete(x.x.responses(b));let first;x.rewrite(r=>{if(r.state==="VERIFIED"){if(first===undefined)first=r.evidence;else r.evidence=first;}});assert.throws(()=>x.audit(),/historical response signature mismatch/);});
