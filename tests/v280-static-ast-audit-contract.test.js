@@ -255,9 +255,22 @@ test("unified gate rejects incomplete host adapter import evidence",()=>{
 test("unified gate rejects valid signatures over incompatible parser configuration",()=>{
  const f=signedParserFixture(),config=Buffer.from(JSON.stringify({ecmaVersion:5,sourceType:"script"}));
  f.record.configurationDigest=hash(config);
- assert.throws(()=>f.verifyUnified(src=>src.startsWith("require")?childImport():empty(),f.signRecord(),config,hash(config)),/DENY: parser evidence convergence mismatch/);
+ let calls=0;
+ assert.throws(()=>f.verifyUnified(src=>{calls++;return src.startsWith("require")?childImport():empty();},f.signRecord(),config,hash(config)),/DENY: parser evidence convergence mismatch: incompatible configuration/);
+ assert.equal(calls,0);
 });
 test("unified gate produces deterministic convergence digest for repeated audit",()=>{
  const f=signedParserFixture();
  assert.deepEqual(f.verifyUnified(),f.verifyUnified());
+});
+
+test("unified gate invokes host adapter exactly once per module for compatible signed configuration",()=>{
+ const f=signedParserFixture();let calls=0;
+ const v=f.verifyUnified((src,options)=>{
+  calls++;
+  assert.equal(hash(JSON.stringify(options)),require("../security/v280-static-ast-import-audit").requestedConfigurationDigest());
+  return src.startsWith("require")?childImport():empty();
+ });
+ assert.equal(calls,2);
+ assert.equal(v.authorization,"DENY");
 });
