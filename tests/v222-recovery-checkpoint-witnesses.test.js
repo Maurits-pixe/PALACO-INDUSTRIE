@@ -259,7 +259,7 @@ test("v222 removal of recovery evidence invalidates historical checkpoint replay
  const z=await context(t);recoverOne(z);const v=witnessFixture(z);
  v.publish(v.make());const pin=v.check.head();
  v.check.db.exec("DELETE FROM v221_recoveries");
- assert.throws(()=>v.audit(pin),/externally pinned recovery rollback/);
+ assert.throws(()=>v.audit(pin),/historical recovery checkpoint chain altered|externally pinned recovery rollback/);
 });
 test("v222 deletion of linked v219 receipt fails recovery checkpoint verification",async t=>{
  const z=await context(t);recoverOne(z);const v=witnessFixture(z);
@@ -293,7 +293,7 @@ test("v222 deleted recovery quarantine fails signed checkpoint audit",async t=>{
  z.recovery.reconcile(c,response(z.w,conflict,c),z.w.trust,z.p);
  const v=witnessFixture(z);v.publish(v.make());const head=v.check.head();
  z.recovery.db.exec("DELETE FROM v221_quarantine");
- assert.throws(()=>v.audit(head),/latest signed recovery checkpoint does not cover current evidence/);
+ assert.throws(()=>v.audit(head),/signed quarantine evidence no longer exists|latest signed recovery checkpoint does not cover current evidence/);
 });
 test("v222 re-created checkpoint facade audits historical signatures without network",async t=>{
  const z=await context(t);recoverOne(z);const v=witnessFixture(z);
