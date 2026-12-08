@@ -535,3 +535,22 @@ test("v268 unsigned checkpoint metadata denied",t=>{const x=fixture268(t);x.seco
 test("v268 witness key reuse under alternate identity denied",t=>{const x=fixture268(t);assert.throws(()=>attest268.roster(x.p,x.bs,x.ws,x.wp,[{...x.ws[0],id:"alternate-attestor"},x.pins[1]]),/non-independent/);});
 test("v268 stale checkpoint terminal denied",t=>{const x=fixture268(t);assert.throws(()=>x.audit(undefined,attest268.checkpointDigest(x.first)),/checkpoint terminal mismatch/);});
 test("v268 conflicting equal-count checkpoint denied",t=>{const x=fixture268(t),b=x.make({...x.second.record,sequence:3,previous:attest268.checkpointDigest(x.second),incidentHead:"f".repeat(64)});assert.throws(()=>x.audit([x.first,x.second,b]),/checkpoint rollback or conflict/);});
+
+
+const custody269=require("../security/v269-independent-historical-conflict-custody");
+function fixture269(t){
+ const x=fixture268(t),keys=["conflict-custodian269-a","conflict-custodian269-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=custody269.roster(x.p,x.bs,x.ws,x.wp,x.pins,x.pin,pins),chain=[x.first,x.second],tip=attest268.checkpointDigest(x.second),policy=x.x.pin;
+ const artifacts=chain.map((_,i)=>({digest:createHash("sha256").update("conflict-"+i).digest("hex"),bytes:10}));
+ function make(record){return {record,signatures:keys.map(k=>({custodianId:k.id,signature:sign(null,custody269.payload(record),k.privateKey).toString("base64")}))};}
+ let previous=custody269.genesis(policy,x.pin,pin);const receipts=[];
+ for(let i=0;i<chain.length;i++){const c=chain[i],a=artifacts[i],r=make({sequence:i+1,previous,policy,attestorPin:x.pin,custodianPin:pin,checkpointDigest:attest268.checkpointDigest(c),incidentCount:c.record.incidentCount,incidentHead:c.record.incidentHead,artifactDigest:a.digest,artifactBytes:a.bytes});receipts.push(r);previous=custody269.receiptDigest(r);}
+ function verify(rs=receipts,as=artifacts,end=previous){return custody269.verifyCustody(x.p,x.bs,x.ws,x.wp,x.pins,x.pin,chain,tip,pins,pin,rs,as,end);}
+ return {x,pins,pin,receipts,artifacts,make,verify};
+}
+test("v269 independent conflict custody claims verify without asserting actual retention",t=>{const x=fixture269(t),v=x.verify();assert.equal(v.receiptsChecked,2);assert.equal(v.custodySignaturesChecked,4);assert.equal(v.actualExternalRetentionVerified,false);assert.equal(v.authorization,"DENY");});
+test("v269 missing historical custody receipt denied",t=>{const x=fixture269(t);assert.throws(()=>x.verify(x.receipts.slice(1)),/incomplete custody coverage/);});
+test("v269 forged historical custody signature denied",t=>{const x=fixture269(t);x.receipts[0].signatures[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>x.verify(),/custody signature mismatch/);});
+test("v269 altered artifact digest denied",t=>{const x=fixture269(t);x.artifacts[0].digest="0".repeat(64);assert.throws(()=>x.verify(),/receipt binding mismatch/);});
+test("v269 previous ledger witness key reuse denied",t=>{const x=fixture269(t),z=x.x;assert.throws(()=>custody269.roster(z.p,z.bs,z.ws,z.wp,z.pins,z.pin,[{...z.ws[0],id:"alternate-custodian"},x.pins[1]]),/non-independent/);});
+test("v269 stale receipt terminal denied",t=>{const x=fixture269(t);assert.throws(()=>x.verify(undefined,undefined,custody269.receiptDigest(x.receipts[0])),/receipt terminal mismatch/);});
