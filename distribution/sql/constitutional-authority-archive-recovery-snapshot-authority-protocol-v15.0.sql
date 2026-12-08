@@ -54,7 +54,7 @@ END $$;
 -- Existing functions keep their restricted ownership. Reject legacy envelopes.
 REVOKE ALL ON FUNCTION palaco_snapshot_authority.issue(text,text,text,bigint,text) FROM PUBLIC,palaco_snapauth_consumer_v145,palaco_snapauth_reader_v145;
 REVOKE ALL ON FUNCTION palaco_snapshot_authority.consume(text,text,jsonb) FROM PUBLIC,palaco_snapauth_issuer_v145,palaco_snapauth_reader_v145;
-GRANT EXECUTE ON FUNCTION palaco_snapshot_authority.issue(text,text,bigint,text) TO palaco_snapauth_issuer_v145;
+GRANT EXECUTE ON FUNCTION palaco_snapshot_authority.issue(text,text,text,bigint,text) TO palaco_snapauth_issuer_v145;
 GRANT EXECUTE ON FUNCTION palaco_snapshot_authority.consume(text,text,jsonb) TO palaco_snapauth_consumer_v145;
 COMMIT;
 -- Legacy records retain protocol 14.2. No legacy pending challenge can be consumed
