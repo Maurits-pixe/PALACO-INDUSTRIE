@@ -92,7 +92,7 @@ class HistoricalEpochTrust{
   const rows=this.db.prepare("SELECT * FROM v217_epochs ORDER BY epoch").all();
   let active=base.trust;
   let previous=anchorGenesis(this.registerId,base.head.hash),epoch=0;
-  const retiredIds=new Set(),retiredKeys=new Set();
+  // Include all pre-v217 outgoing witness identities/keys retired by v216.\n  const retiredIds=new Set(keys(this.succession.initialTrust).keys());\n  const retiredKeys=new Set([...keys(this.succession.initialTrust).values()].map(v=>v.fp));
   for(const record of rows){
    const p=JSON.parse(record.epoch_json),trust=JSON.parse(record.trust_json);
    if(record.epoch!==epoch+1||p.epoch!==record.epoch||
