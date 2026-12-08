@@ -4,16 +4,8 @@ BEGIN;
 LOCK TABLE palaco_autharchive_attestation.issued,palaco_autharchive_attestation.evidence IN ACCESS EXCLUSIVE MODE;
 ALTER TABLE palaco_autharchive_attestation.issued ADD COLUMN protocol text NOT NULL DEFAULT '16.4' CHECK(protocol IN ('16.4','17.1'));
 ALTER TABLE palaco_autharchive_attestation.evidence ADD COLUMN protocol text NOT NULL DEFAULT '16.4' CHECK(protocol IN ('16.4','17.1'));
--- Replace the original report-protocol check by identifying its exact expression.
-DO $$
-DECLARE c text; n integer;
-BEGIN
- SELECT count(*),min(conname) INTO n,c FROM pg_catalog.pg_constraint
- WHERE conrelid='palaco_autharchive_attestation.evidence'::regclass AND contype='c'
- AND pg_catalog.pg_get_expr(conbin,conrelid) = '((report ->> ''protocol''::text) IS NOT DISTINCT FROM ''16.4''::text)';
- IF n<>1 THEN RAISE EXCEPTION 'expected exactly one legacy report protocol constraint'; END IF;
- EXECUTE format('ALTER TABLE palaco_autharchive_attestation.evidence DROP CONSTRAINT %I',c);
-END $$;
+-- The v16.6 draft defines this exact constraint name. Missing constraint aborts migration.
+ALTER TABLE palaco_autharchive_attestation.evidence DROP CONSTRAINT archive_attestation_legacy_report_protocol_v166;
 ALTER TABLE palaco_autharchive_attestation.issued ADD CONSTRAINT archive_attestation_protocol_identity_v172 UNIQUE(challenge,protocol);
 ALTER TABLE palaco_autharchive_attestation.evidence ADD CONSTRAINT archive_attestation_protocol_binding_v172 FOREIGN KEY(challenge,protocol) REFERENCES palaco_autharchive_attestation.issued(challenge,protocol);
 ALTER TABLE palaco_autharchive_attestation.evidence ADD CONSTRAINT archive_attestation_report_protocol_v172 CHECK((report->>'protocol') IS NOT DISTINCT FROM protocol);
