@@ -652,3 +652,20 @@ test("v275 accessors rejected without invocation",()=>{let called=false;const x=
 test("v275 hidden fields and sparse arrays denied",()=>{const x=Object.defineProperty({},"hidden",{value:1});assert.throws(()=>dependency275.inspect(x),/invalid evidence descriptor/);assert.throws(()=>dependency275.inspect(new Array(2)),/invalid evidence array/);});
 test("v275 excessive nesting denied",()=>{let x={};for(let i=0;i<34;i++)x={next:x};assert.throws(()=>dependency275.inspect(x),/graph budget exceeded/);});
 test("v275 tampered registry anchor prevents dependency report",t=>{const x=fixture274(t);assert.throws(()=>dependency275.audit({...x.input,challengeHead:"f".repeat(64)}),/terminal ledger binding mismatch/);});
+
+
+const source276=require("../security/v276-constitutional-source-integrity-gate");
+function fixture276(){
+ const root="v276-root.js",leaf="v275-leaf.js",sources=[{name:root,source:'require("./v275-leaf")'},{name:leaf,source:'"use strict";'}];
+ const manifest=sources.map((s,i)=>({name:s.name,sha256:createHash("sha256").update(s.source).digest("hex"),dependencies:i===0?[leaf]:[],domain:"PALACO-INDUSTRIE/v"+(276-i)+"/test/1"}));
+ function anchor(){return createHash("sha256").update(JSON.stringify([source276.DOMAIN,root,manifest.map(m=>({...m,dependencies:[...m.dependencies].sort()})).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)])).digest("hex");}
+ function audit(pin=anchor()){return source276.audit(root,manifest,sources,pin);}
+ return {root,leaf,sources,manifest,anchor,audit};
+}
+test("v276 anchored declared source graph verifies without runtime authority",()=>{const x=fixture276(),v=x.audit();assert.equal(v.modulesChecked,2);assert.equal(v.declaredGraphAcyclic,true);assert.equal(v.actualImportsIndependentlyParsed,false);assert.equal(v.authorization,"DENY");});
+test("v276 source substitution denied",()=>{const x=fixture276();x.sources[0].source+=" ";assert.throws(()=>x.audit(),/source digest mismatch/);});
+test("v276 manifest substitution denied by external pin",()=>{const x=fixture276(),pin=x.anchor();x.manifest[0].dependencies=[];assert.throws(()=>x.audit(pin),/manifest anchor mismatch/);});
+test("v276 cyclic declared dependencies denied",()=>{const x=fixture276();x.manifest[1].dependencies=[x.root];assert.throws(()=>x.audit(),/cyclic module declaration/);});
+test("v276 missing declared dependency denied",()=>{const x=fixture276();x.manifest[0].dependencies=["v999-missing.js"];assert.throws(()=>x.audit(),/missing declared dependency/);});
+test("v276 unreachable module denied",()=>{const x=fixture276();x.manifest[0].dependencies=[];assert.throws(()=>x.audit(),/unreachable module declaration/);});
+test("v276 duplicate cryptographic domain denied",()=>{const x=fixture276();x.manifest[1].domain=x.manifest[0].domain;assert.throws(()=>x.audit(),/duplicate module declaration/);});
