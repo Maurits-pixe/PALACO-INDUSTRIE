@@ -349,3 +349,12 @@ test("v224 signed recovery checkpoints cannot clear original incident quarantine
  assert.equal(x.z.x.registry.state().status,"QUARANTINED");
  assert.equal(x.z.x.journal.db.prepare("SELECT state FROM v212_attempts").get().state,"UNCERTAIN");
 });
+
+test("v224 forbids backdated issuance after a successor generation already took over",async t=>{
+ const x=await setup224(t);
+ x.v.append(x.v.prepare(x.v.third,x.v.second));
+ const heads=x.heads();
+ assert.throws(()=>x.writer.candidate(x.writer.head(heads.v222),
+  heads.v223,heads.v222,x.z.w.trust,x.z.p),
+  /retroactive recovery checkpoint issuance by retired generation forbidden/);
+});
