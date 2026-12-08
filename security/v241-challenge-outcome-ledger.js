@@ -64,7 +64,7 @@ class ChallengeEventLedger{
  }
  head(){const h=identity(this.#db,this.#id);return Object.freeze({digest:h.digest,count:h.sequence,authorization:"DENY",releaseAllowed:false});}
 }
-function auditLedger(filename,id,head,count,custodians,attestors,witnesses,epochs,forbidden,initialPin,witnessPin,attestorPin,custodianPin){
+function auditLedger(filename,id,head,count,custodians,attestors,witnesses,epochs,forbidden,initialPin,witnessPin,attestorPin,custodianPin, historical){
  digest(head);if(!Number.isSafeInteger(count)||count<0||count>30000)deny("invalid event count");
  if(custody.custodianRosterDigest(id,custodians,attestors,witnesses,epochs,forbidden,initialPin,witnessPin,attestorPin)!==custodianPin)deny("custodian anchor mismatch");
  const db=new DatabaseSync(file(filename,true),{readOnly:true,timeout:3000});
@@ -72,6 +72,7 @@ function auditLedger(filename,id,head,count,custodians,attestors,witnesses,epoch
  const checks=db.prepare("PRAGMA integrity_check").all();if(checks.length!==1||checks[0].integrity_check!=="ok")deny("SQLite integrity failure");
  const h=identity(db,id);if(h.sequence!==count||h.digest!==head)deny("external ledger head mismatch");
  let n=0,prior=genesis(id),checked=0;const states=new Map();
+ const issued=[],prefixes=[genesis(id)];
  for(const r of db.prepare("SELECT * FROM v241_events ORDER BY sequence").iterate()){
  n++;if(n>count||r.sequence!==n||r.previous_digest!==prior||typeof r.evidence!=="string"||Buffer.byteLength(r.evidence)>8192)deny("event continuity mismatch");
  const next=entry(n,prior,r.nonce,r.state,r.evidence);if(next!==r.digest)deny("event digest mismatch");
@@ -81,17 +82,19 @@ function auditLedger(filename,id,head,count,custodians,attestors,witnesses,epoch
  if(r.state==="ISSUED"){
  if(old||e.nonce!==r.nonce||e.archiveId!==id||e.custodianPin!==custodianPin||states.size>=10000)deny("invalid issued event");
  states.set(r.nonce,{c:e,b:binding(e),state:r.state});
+ issued.push(Object.freeze({...e}));
  }else{
  if(!old||!((old.state==="ISSUED"&&r.state==="PENDING")||(old.state==="PENDING"&&["VERIFIED","REJECTED"].includes(r.state))))deny("illegal state transition");
  if(r.state==="VERIFIED"){signatures(old.c,e,custodians);checked+=2;}else if(e!==null)deny("unexpected event evidence");
  old.state=r.state;
  }
- prior=next;
+ prior=next;prefixes.push(next);
  }
  if(n!==count||prior!==head)deny("event history incomplete");
  let rows=0,unresolved=0;
  for(const r of db.prepare("SELECT * FROM v241_states").iterate()){rows++;const s=states.get(r.nonce);if(!s||s.b!==r.binding||s.state!==r.state)deny("materialized state mismatch");if(["ISSUED","PENDING"].includes(s.state))unresolved++;}
  if(rows!==states.size)deny("materialized state incomplete");
+ if(historical!==undefined){if(typeof historical!=="function")deny("invalid historical audit callback");historical(Object.freeze(issued),Object.freeze(prefixes));}
  db.exec("COMMIT");
  return Object.freeze({verdict:unresolved?"CHALLENGE_LEDGER_REVIEW_REQUIRED":"ANCHORED_CHALLENGE_EVENTS_ONLY",eventsChecked:n,signaturesChecked:checked,unresolved,historicalArtifactBytesReverified:false,historicalCustodyChainsReverified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
  }finally{db.close();}
