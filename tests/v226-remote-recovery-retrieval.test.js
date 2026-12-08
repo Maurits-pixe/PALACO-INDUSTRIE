@@ -308,7 +308,7 @@ async function setup226(t){
  const x=await setup225(t),cp=x.candidate();
  x.issue(x.v.second);
  const retriever=new RemoteRecoveryRetriever(x.publication);
- const config={url:"https://localhost:443/v1/recovery",
+ const config={url:"https://localhost:443/v1/witness/publish",
   caPem:tlsCert.cert,clientCertificatePem:clientCert.cert,
   clientPrivateKeyPem:clientCert.key,spkiSha256:pin,witnessId:"P0"};
  function anchors(){
@@ -455,7 +455,7 @@ test("v226 local genuine mTLS GET enforces trust and proof-bound recovery respon
  });
  t.after(()=>server.close());
  await new Promise(resolve=>server.listen(0,"localhost",resolve));
- const config={...x.config,url:"https://localhost:"+server.address().port+"/v1/recovery"};
+ const config={...x.config,url:"https://localhost:"+server.address().port+"/v1/witness/publish"};
  const r=await x.retriever.retrieve(config,packet.receipt.publicationId,
   x.witness.trust,x.retrievalAnchors());
  assert.equal(r.outcome,"VERIFIED");
@@ -469,7 +469,7 @@ test("v226 correct CA but incorrect TLS SPKI pin rejects local HTTPS server",asy
  t.after(()=>server.close());
  await new Promise(resolve=>server.listen(0,"localhost",resolve));
  await assert.rejects(fetchReceipt226({...x.config,
-  url:"https://localhost:"+server.address().port+"/v1/recovery",
+  url:"https://localhost:"+server.address().port+"/v1/witness/publish",
   spkiSha256:"0".repeat(64)},"receipt-1","a".repeat(64)),
  /recovery retrieval server SPKI mismatch/);
 });
