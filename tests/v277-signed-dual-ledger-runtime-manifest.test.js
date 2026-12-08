@@ -544,7 +544,7 @@ function fixture276(t){
 }
 const signed277=require("../security/v277-signed-dual-ledger-runtime-manifest");
 function fixture277(t){
- const x=fixture276(t),keys=["recovery-runtime1","recovery-runtime2"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const x=fixture276(t),keys=["dual-ledger-runtime277-1","dual-ledger-runtime277-2"].map(id=>({id,...generateKeyPairSync("ed25519")}));
  const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),forbidden=[],rosterPin=signed277.rosterDigest(pins,forbidden);
  function make(record){return {record,signatures:keys.map(k=>({signerId:k.id,signature:sign(null,signed277.payload(record),k.privateKey).toString("base64")}))};}
  const first=make({generation:1,previous:signed277.genesis(rosterPin),commit:"a".repeat(40),manifestDigest:x.pin,rosterDigest:rosterPin});
