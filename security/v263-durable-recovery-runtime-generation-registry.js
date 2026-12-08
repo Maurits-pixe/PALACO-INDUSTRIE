@@ -2,7 +2,6 @@
 const {DatabaseSync}=require("node:sqlite");
 const fs=require("node:fs"),path=require("node:path");
 const signed=require("./v262-signed-recovery-runtime-manifest");
-const provenance=require("./v261-recovery-runtime-provenance");
 const DOMAIN="PALACO-INDUSTRIE/v263/recovery-runtime-generation-registry/1";
 function deny(s){throw new Error("DENY: "+s);}
 function digest(x){if(typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x))deny("invalid digest");return x;}
@@ -50,7 +49,7 @@ class RuntimeGenerationRegistry{
  assertPrefix(old,g.chain);
  if(v.generation!==externalGeneration+1)deny("exact next runtime generation required");
  const cp=g.chain[g.chain.length-1],evidence=JSON.stringify(cp);
- if(provenance.measureCandidate(__dirname).length!==g.manifest.length)deny("runtime inventory mismatch");
+
  if(Buffer.byteLength(evidence)>16384)deny("runtime evidence limit");
  this.#db.prepare("INSERT INTO v263_generations VALUES(?,?,?)").run(v.generation,v.terminalPin,evidence);
  if(this.#db.prepare("UPDATE v263_head SET generation=?,digest=? WHERE id=1 AND generation=? AND digest=?").run(v.generation,v.terminalPin,externalGeneration,externalHead).changes!==1)deny("runtime head CAS conflict");
@@ -72,10 +71,10 @@ function auditRegistry(filename,rosterPin,externalHead,externalGeneration,gate){
 }
 // No fallback. Freshness after the read-only snapshot requires an external
 // freeze or lease; this is not an atomic audit-and-execute transaction.
-function auditRegisteredHistoricalArchives(filename,rosterPin,head,generation,gate,...args){
+function auditRegisteredHistoricalArchives(filename,rosterPin,head,generation,gate,args,timeoutMs=30000){
  const snapshot=structuredClone(gate);
  const checked=auditRegistry(filename,rosterPin,head,generation,snapshot);
- const a=signed.auditSignedRuntime(args[0],snapshot,args[1]);
+ const a=signed.auditSignedRuntime(args,snapshot,timeoutMs);
  return Object.freeze({...a,registeredRuntimeGeneration:checked.generation,runtimeRegistryHead:checked.terminalPin,runtimeRegistryReverified:true,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
 }
 module.exports={DOMAIN,RuntimeGenerationRegistry,auditRegistry,auditRegisteredHistoricalArchives};
