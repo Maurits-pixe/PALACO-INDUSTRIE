@@ -49,3 +49,29 @@ test("parser receives exact source and script configuration",()=>{
 test("identical inputs produce deterministic report digest",()=>{
  const f=fixture();assert.equal(run(f,empty).astReportDigest,run(f,empty).astReportDigest);
 });
+
+function twoModules(){
+ const f=fixture(),child="v901-child.js";
+ f.sources[0].source='require("./v901-child");';
+ f.sources.push({name:child,source:"module.exports = {};"});
+ f.manifest[0].sha256=hash(f.sources[0].source);
+ f.manifest[0].dependencies=[child];
+ f.manifest.push({name:child,sha256:hash(f.sources[1].source),dependencies:[],domain:"PALACO-INDUSTRIE/v901/child/1"});
+ f.pin=hash(JSON.stringify([DOMAIN,root,f.manifest]));
+ return f;
+}
+const childImport=()=>({type:"Program",body:[{type:"ExpressionStatement",expression:{type:"CallExpression",callee:{type:"Identifier",name:"require"},arguments:[{type:"Literal",value:"./v901-child"}]}}]});
+test("parser cannot rewrite the verified dependency declaration",()=>{
+ const f=twoModules();
+ assert.throws(()=>run(f,()=>{f.manifest[0].dependencies.length=0;return empty();}),/DENY: AST import mismatch/);
+});
+test("parser cannot substitute a later verified source",()=>{
+ const f=twoModules();const original=f.sources[1].source;let calls=0;
+ const v=run(f,src=>{if(++calls===1){f.sources[1].source="changed";return childImport();}assert.equal(src,original);return empty();});
+ assert.equal(calls,2);assert.equal(v.authorization,"DENY");
+});
+test("parser cannot remove remaining verified inventory entries",()=>{
+ const f=twoModules();let calls=0;
+ const v=run(f,()=>{if(++calls===1){f.sources.pop();return childImport();}return empty();});
+ assert.equal(calls,2);assert.equal(v.astReportsChecked,2);
+});
