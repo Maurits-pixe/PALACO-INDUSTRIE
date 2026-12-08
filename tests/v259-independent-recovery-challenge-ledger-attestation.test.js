@@ -685,3 +685,22 @@ test("v277 unsupported syntax evidence denied",()=>{const x=fixture277();x.repor
 test("v277 missing report denied",()=>{const x=fixture277();x.reports.pop();assert.throws(()=>x.audit(),/incomplete parser report coverage/);});
 test("v277 substituted source digest denied",()=>{const x=fixture277();x.reports[0].sourceDigest="f".repeat(64);assert.throws(()=>x.audit(),/parser report source binding mismatch/);});
 test("v277 substituted report anchor denied",()=>{const x=fixture277();assert.throws(()=>x.audit("f".repeat(64)),/parser report anchor mismatch/);});
+
+
+const provenance278=require("../security/v278-independent-parser-provenance");
+function fixture278(){
+ const x=fixture277(),parser=Buffer.from("synthetic parser fixture"),config=Buffer.from("{}"),hash=b=>createHash("sha256").update(b).digest("hex");
+ const keys=["parser278-a","parser278-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=provenance278.roster(pins),pd=hash(parser),cd=hash(config);
+ const record={parser:"fixture-parser",version:"1.0.0",parserDigest:pd,configurationDigest:cd,manifestDigest:x.x.anchor(),reportDigest:x.pin(),witnessPin:pin};
+ function make(r=record){return {record:r,signatures:keys.map(k=>({witnessId:k.id,signature:sign(null,provenance278.payload(r),k.privateKey).toString("base64")}))};}
+ function audit(c=make(),pb=parser,cb=config,wp=pin){return provenance278.audit(x.x.root,x.x.manifest,x.x.sources,x.x.anchor(),x.reports,x.pin(),pb,cb,pd,cd,pins,wp,c);}
+ return {x,parser,config,pins,pin,record,make,audit};
+}
+test("v278 signed parser provenance claims verify but do not assert parser execution",()=>{const x=fixture278(),v=x.audit();assert.equal(v.parserWitnessSignaturesChecked,2);assert.equal(v.parserArtifactBytesVerified,true);assert.equal(v.actualImportsIndependentlyParsed,false);assert.equal(v.parserProvenanceVerified,false);assert.equal(v.authorization,"DENY");});
+test("v278 parser artifact substitution denied",()=>{const x=fixture278();assert.throws(()=>x.audit(undefined,Buffer.from("substituted")),/parser artifact anchor mismatch/);});
+test("v278 configuration artifact substitution denied",()=>{const x=fixture278();assert.throws(()=>x.audit(undefined,undefined,Buffer.from("changed")),/parser artifact anchor mismatch/);});
+test("v278 signed report digest substitution denied",()=>{const x=fixture278();assert.throws(()=>x.audit(x.make({...x.record,reportDigest:"f".repeat(64)})),/parser claim binding mismatch/);});
+test("v278 forged witness signature denied",()=>{const x=fixture278(),c=x.make();c.signatures[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>x.audit(c),/parser witness signature mismatch/);});
+test("v278 duplicate witness key under alternate identity denied",()=>{const x=fixture278();assert.throws(()=>provenance278.roster([x.pins[0],{...x.pins[0],id:"alternate"}]),/duplicate witness key/);});
+test("v278 substituted witness anchor denied",()=>{const x=fixture278();assert.throws(()=>x.audit(undefined,undefined,undefined,"f".repeat(64)),/parser witness anchor mismatch/);});
