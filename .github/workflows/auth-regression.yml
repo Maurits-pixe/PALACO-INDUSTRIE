@@ -135,6 +135,8 @@ jobs:
         run: node --test tests/postgres-authority-archive-custody-v16.2.test.js
       - name: Verify signed constitutional authority archive attestation v16.5
         run: node --test tests/postgres-authority-archive-attestation-v16.5.test.js
+      - name: Verify constitutional archive protocol transition v17.4
+        run: node --test tests/postgres-authority-archive-protocol-v17.4.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
