@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v224 epoch-aware signed recovery checkpoint regressions
+name: PALACO INDUSTRIE v192-v225 independent recovery checkpoint receipt regressions
 
 on:
   push:
@@ -38,6 +38,7 @@ on:
       - "security/v222-*"
       - "security/v223-*"
       - "security/v224-*"
+      - "security/v225-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -71,6 +72,7 @@ on:
       - "tests/v222-*"
       - "tests/v223-*"
       - "tests/v224-*"
+      - "tests/v225-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -166,3 +168,5 @@ jobs:
         run: node --test tests/v223-recovery-witness-succession.test.js
       - name: v224 epoch-aware recovery checkpoints with historical signer enforcement
         run: node --test tests/v224-epoch-recovery-checkpoints.test.js
+      - name: v225 independently signed recovery checkpoint receipts and split-view quarantine
+        run: node --test tests/v225-recovery-checkpoint-publications.test.js
