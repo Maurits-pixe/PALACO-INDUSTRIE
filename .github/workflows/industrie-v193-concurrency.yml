@@ -1,0 +1,196 @@
+name: PALACO INDUSTRIE v192-v231 independent reconciliation publication receipt regressions
+
+on:
+  push:
+    branches:
+      - "draft/industrie-v192-concurrency-assurance-20261205"
+  pull_request:
+    paths:
+      - "security/v192-*"
+      - "security/v194-*"
+      - "security/v195-*"
+      - "security/v196-*"
+      - "security/v197-*"
+      - "security/v198-*"
+      - "security/v199-*"
+      - "security/v200-*"
+      - "security/v201-*"
+      - "security/v202-*"
+      - "security/v203-*"
+      - "security/v204-*"
+      - "security/v205-*"
+      - "security/v206-*"
+      - "security/v207-*"
+      - "security/v208-*"
+      - "security/v209-*"
+      - "security/v210-*"
+      - "security/v211-*"
+      - "security/v212-*"
+      - "security/v213-*"
+      - "security/v214-*"
+      - "security/v215-*"
+      - "security/v216-*"
+      - "security/v217-*"
+      - "security/v218-*"
+      - "security/v219-*"
+      - "security/v220-*"
+      - "security/v221-*"
+      - "security/v222-*"
+      - "security/v223-*"
+      - "security/v224-*"
+      - "security/v225-*"
+      - "security/v226-*"
+      - "security/v227-*"
+      - "security/v228-*"
+      - "security/v229-*"
+      - "security/v230-*"
+      - "security/v231-*"
+      - "tests/v192-*"
+      - "tests/v193-*"
+      - "tests/v194-*"
+      - "tests/v195-*"
+      - "tests/v196-*"
+      - "tests/v197-*"
+      - "tests/v198-*"
+      - "tests/v199-*"
+      - "tests/v200-*"
+      - "tests/v201-*"
+      - "tests/v202-*"
+      - "tests/v203-*"
+      - "tests/v204-*"
+      - "tests/v205-*"
+      - "tests/v206-*"
+      - "tests/v207-*"
+      - "tests/v208-*"
+      - "tests/v209-*"
+      - "tests/v210-*"
+      - "tests/v211-*"
+      - "tests/v212-*"
+      - "tests/v213-*"
+      - "tests/v214-*"
+      - "tests/v215-*"
+      - "tests/v216-*"
+      - "tests/v217-*"
+      - "tests/v218-*"
+      - "tests/v219-*"
+      - "tests/v220-*"
+      - "tests/v221-*"
+      - "tests/v222-*"
+      - "tests/v223-*"
+      - "tests/v224-*"
+      - "tests/v225-*"
+      - "tests/v226-*"
+      - "tests/v227-*"
+      - "tests/v228-*"
+      - "tests/v229-*"
+      - "tests/v230-*"
+      - "tests/v231-*"
+      - "tests/fixtures/v193-*"
+      - "tests/fixtures/v201-*"
+      - "tests/fixtures/v203-*"
+      - ".github/workflows/industrie-v193-concurrency.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: industrie-v193-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bounded-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            security
+            tests
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Node and SQLite smoke
+        run: node -e "const {DatabaseSync}=require('node:sqlite'); const db=new DatabaseSync(':memory:'); db.exec('SELECT 1'); db.close()"
+      - name: v192 single-process tests
+        run: node --test tests/v192-concurrency-assurance.test.js
+      - name: v193 concurrent process and interrupted transaction tests
+        run: node --test tests/v193-multiprocess-concurrency.test.js
+      - name: v194 signed checkpoint verification and revocation tests
+        run: node --test tests/v194-signed-external-checkpoint.test.js
+      - name: v195 signed trust policy succession regressions
+        run: node --test tests/v195-trust-policy-continuity.test.js
+      - name: v196 independent publication and split-view regressions
+        run: node --test tests/v196-independent-publication.test.js
+      - name: v197 witness receipt continuity and gossip evidence tests
+        run: node --test tests/v197-witness-receipt-continuity.test.js
+      - name: v198 durable conflict and independent handoff regressions
+        run: node --test tests/v198-durable-conflict-handoff.test.js
+      - name: v199 inclusion proof and signed recipient acceptance tests
+        run: node --test tests/v199-inclusion-and-acceptance.test.js
+      - name: v200 durable one-time recipient nonce regressions
+        run: node --test tests/v200-durable-recipient-nonce.test.js
+      - name: v201 multiprocess anti-replay and snapshot succession regressions
+        run: node --test tests/v201-nonce-concurrency-snapshot.test.js
+      - name: v202 mandatory pending publication reconciliation tests
+        run: node --test tests/v202-mandatory-snapshot-gate.test.js
+      - name: v203 SQLite writer boundary and direct bypass regressions
+        run: node --test tests/v203-sqlite-writer-boundary.test.js
+      - name: v204 pinned trigger definitions and writer facade regressions
+        run: node --test tests/v204-pinned-writer-facade.test.js
+      - name: v205 signed IPC broker and durable replay regressions
+        run: node --test tests/v205-signed-ipc-broker.test.js
+      - name: v206 durable recovery and signed result tests
+        run: node --test tests/v206-broker-recovery.test.js
+      - name: v207 independent recovery adjudication and reviewer tests
+        run: node --test tests/v207-recovery-adjudication.test.js
+      - name: v208 externally anchored adjudication archive regressions
+        run: node --test tests/v208-adjudication-archive.test.js
+      - name: v209 signed publication split-view and quarantine regressions
+        run: node --test tests/v209-witness-publication.test.js
+      - name: v210 authenticated HTTPS witness transport and pinning regressions
+        run: node --test tests/v210-https-witness-transport.test.js
+      - name: v211 mutual TLS witness signed storage claim regressions
+        run: node --test tests/v211-mutual-tls-witness.test.js
+      - name: v212 durable outbound uncertainty and non-replay regressions
+        run: node --test tests/v212-witness-delivery-journal.test.js
+      - name: v213 signed remote status inquiry and no-replay regressions
+        run: node --test tests/v213-remote-status-inquiry.test.js
+      - name: v214 signed remote status conflicts and incident continuity regressions
+        run: node --test tests/v214-status-conflict-quarantine.test.js
+      - name: v215 independent signed incident checkpoints and anti-rollback regressions
+        run: node --test tests/v215-incident-checkpoints.test.js
+      - name: v216 independent signer succession, revocation and rollback regressions
+        run: node --test tests/v216-witness-succession.test.js
+      - name: v217 historical per-epoch checkpoint trust and multi-generation regressions
+        run: node --test tests/v217-historical-epoch-trust.test.js
+      - name: v218 epoch-aware new signed incident checkpoint issuance regressions
+        run: node --test tests/v218-epoch-checkpoint-issuance.test.js
+      - name: v219 signed independent epoch publication receipts and quarantine
+        run: node --test tests/v219-independent-epoch-publications.test.js
+      - name: v220 mTLS pinned readback and independent source conflict regressions
+        run: node --test tests/v220-remote-epoch-retrieval.test.js
+      - name: v221 signed local recovery of interrupted readback and durable conflict
+        run: node --test tests/v221-durable-receipt-recovery.test.js
+      - name: v222 dual witness recovery checkpoints and historical quarantine
+        run: node --test tests/v222-recovery-checkpoint-witnesses.test.js
+      - name: v223 four-witness historical recovery signer succession
+        run: node --test tests/v223-recovery-witness-succession.test.js
+      - name: v224 epoch-aware recovery checkpoints with historical signer enforcement
+        run: node --test tests/v224-epoch-recovery-checkpoints.test.js
+      - name: v225 independently signed recovery checkpoint receipts and split-view quarantine
+        run: node --test tests/v225-recovery-checkpoint-publications.test.js
+      - name: v226 mTLS recovery receipt retrieval, nonce proof and source consistency
+        run: node --test tests/v226-remote-recovery-retrieval.test.js
+      - name: v227 burned readback offline reconciliation and signed historical conflicts
+        run: node --test tests/v227-remote-recovery-reconciliation.test.js
+      - name: v228 signed reconciliation checkpoints with independent historical witnesses
+        run: node --test tests/v228-reconciliation-checkpoint-witnesses.test.js
+      - name: v229 dual-roster recovery reconciliation signer succession
+        run: node --test tests/v229-reconciliation-witness-succession.test.js
+      - name: v230 epoch-aware reconciliation checkpoints and historical signer enforcement
+        run: node --test tests/v230-epoch-reconciliation-checkpoints.test.js
+      - name: v231 signed reconciliation checkpoint receipts and split-view quarantine
+        run: node --test tests/v231-reconciliation-checkpoint-publications.test.js
