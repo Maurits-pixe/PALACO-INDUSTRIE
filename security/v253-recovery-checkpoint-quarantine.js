@@ -43,7 +43,7 @@ function replay(db,p,pin,head,count){
  hex(head);if(!Number.isSafeInteger(count)||count<0||count>1000)deny("invalid incident count");
  const h=db.prepare("SELECT * FROM v253_head LIMIT 2").all();
  if(h.length!==1||h[0].policy!==pin||h[0].sequence!==count||h[0].digest!==head)deny("external quarantine head mismatch");
- let previous=genesis(pin),n=0,total=0;const seen=new Set();
+ let previous=genesis(pin),n=0,total=0;const seen=new Set(),prefixes=[previous];
  for(const r of db.prepare("SELECT * FROM v253_incidents ORDER BY sequence").iterate()){
  n++;total+=Buffer.byteLength(r.evidence);
  if(n>count||r.sequence!==n||r.previous!==previous||total>64000000||Buffer.byteLength(r.evidence)>8000000)deny("quarantine continuity or budget failure");
@@ -51,10 +51,10 @@ function replay(db,p,pin,head,count){
  if(!Array.isArray(a)||a.length!==2||a.some(x=>!Array.isArray(x)||x.length!==2)||a[0][0]>=a[1][0])deny("invalid conflict evidence");
  const v=evidence(p,a[0][1],a[1][1],a[0][0],a[1][0]),d=hash([DOMAIN,"ENTRY",n,previous,v.incidentId,v.sequence,hash(v.bytes)]);
  if(v.bytes!==r.evidence||v.incidentId!==r.incident_id||v.sequence!==r.conflict_sequence||d!==r.digest||seen.has(v.incidentId))deny("quarantine evidence mismatch");
- seen.add(v.incidentId);previous=d;
+ seen.add(v.incidentId);previous=d;prefixes.push(d);
  }
  if(n!==count||previous!==head)deny("quarantine history incomplete");
- return {n,total,seen};
+ return {n,total,seen,prefixes};
 }
 class RecoveryQuarantineRegistry{
  #db;#pin;
@@ -72,9 +72,9 @@ class RecoveryQuarantineRegistry{
  if(this.#db.prepare("UPDATE v253_head SET sequence=?,digest=? WHERE id=1 AND sequence=? AND digest=?").run(n,d,count,head).changes!==1)deny("quarantine CAS failure");
  return Object.freeze({incidentId:v.incidentId,sequence:n,digest:d,incidentPersisted:true,authorization:"DENY",executionAllowed:false,releaseAllowed:false});});}
 }
-function audit(file,p,pin,head,count){
+function audit(file,p,pin,head,count,historical){
  const db=open(file,true);try{db.exec("BEGIN");const c=db.prepare("PRAGMA integrity_check").all();if(c.length!==1||c[0].integrity_check!=="ok")deny("SQLite integrity failure");
- const v=replay(db,p,pin,head,count);return Object.freeze({incidentsChecked:v.n,historicalSignaturesReverified:true,recoveryBlocked:v.n>0,authorization:"DENY",executionAllowed:false,releaseAllowed:false});}finally{db.close();}
+ const v=replay(db,p,pin,head,count);if(historical!==undefined){if(typeof historical!=="function")deny("invalid historical audit");historical(Object.freeze(v.prefixes));}return Object.freeze({incidentsChecked:v.n,historicalSignaturesReverified:true,recoveryBlocked:v.n>0,authorization:"DENY",executionAllowed:false,releaseAllowed:false});}finally{db.close();}
 }
 function auditUnconflictedHistory(file,p,pin,head,count,...args){
  const a=audit(file,p,pin,head,count);
