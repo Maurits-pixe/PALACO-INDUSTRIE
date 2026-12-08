@@ -717,3 +717,16 @@ test("v279 CommonJS profile rejects static ESM import syntax",()=>{const x=fixtu
 test("v279 syntax check does not claim dynamic import detection",()=>{const x=fixture279('import("./v275-leaf.js");');assert.equal(x.audit().actualImportsIndependentlyParsed,false);});
 test("v279 modified source fails before syntax reproduction",()=>{const x=fixture279("const x=1;");x.x.sources[0].source+=" ";assert.throws(()=>x.audit(),/source digest mismatch/);});
 test("v279 aggregate syntax budget enforced",()=>{const x=fixture279("//"+"a".repeat(2000000));assert.throws(()=>x.audit(),/syntax reproduction budget exceeded/);});
+
+
+const ast280=require("../security/v280-static-ast-import-audit");
+function astProgram280(expression){return {type:"Program",body:[{type:"ExpressionStatement",expression}]};}
+function require280(value){return astProgram280({type:"CallExpression",callee:{type:"Identifier",name:"require"},arguments:[{type:"Literal",value}]});}
+test("v280 direct literal CommonJS import normalized",()=>{assert.deepEqual(ast280.extract(require280("./v275-leaf")),["v275-leaf.js"]);assert.deepEqual(ast280.extract(require280("node:crypto")),[]);});
+test("v280 dynamic import expression denied",()=>{assert.throws(()=>ast280.extract(astProgram280({type:"ImportExpression",source:{type:"Literal",value:"./v275-leaf"}})),/unsupported import syntax/);});
+test("v280 aliased require denied",()=>{assert.throws(()=>ast280.extract(astProgram280({type:"Identifier",name:"require"})),/unsupported require reference/);});
+test("v280 computed require denied",()=>{const a=require280("./v275-leaf");a.body[0].expression.arguments=[{type:"Identifier",name:"target"}];assert.throws(()=>ast280.extract(a),/unsupported require reference/);});
+test("v280 unknown package specifier denied",()=>{assert.throws(()=>ast280.extract(require280("unknown-package")),/unsupported module specifier/);});
+test("v280 missing host parser adapter denied",()=>{const x=fixture276();assert.throws(()=>ast280.audit(x.root,x.manifest,x.sources,x.anchor()),/adapter unavailable/);});
+test("v280 host AST reports bound to declared graph without claiming parser provenance",()=>{const x=fixture276(),parse=s=>s===x.sources[0].source?require280("./v275-leaf"):{type:"Program",body:[]};const v=ast280.audit(x.root,x.manifest,x.sources,x.anchor(),parse);assert.equal(v.astReportsChecked,2);assert.equal(v.adapterReportedImportsMatch,true);assert.equal(v.actualImportsIndependentlyParsed,false);assert.equal(v.authorization,"DENY");});
+test("v280 omitted declared import in host AST denied",()=>{const x=fixture276();assert.throws(()=>ast280.audit(x.root,x.manifest,x.sources,x.anchor(),()=>({type:"Program",body:[]})),/AST import mismatch/);});
