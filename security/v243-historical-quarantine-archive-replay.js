@@ -1,6 +1,7 @@
 "use strict";
 const {createHash}=require("node:crypto");
 const {withIsolatedArchive}=require("./v244-isolated-archive-snapshot");
+const {auditInProcess}=require("./v245-isolated-archive-audit-runtime");
 const fs=require("node:fs"),path=require("node:path");
 const ledger=require("./v242-independent-challenge-ledger-checkpoint");
 const attest=require("./v237-independent-quarantine-checkpoint-attestation");
@@ -31,10 +32,10 @@ function auditHistoricalArchives(filename,archiveId,head,count,chain,bundles,arc
  const e=expected.get(item.checkpointTip);
  if(!e||seen.has(item.checkpointTip)||paths.has(item.filename)||item.filename===filename)deny("duplicate or unknown historical archive");
  total+=e.manifest.bytes;if(total>MAX_TOTAL)deny("cumulative archive byte budget exceeded");
- const result=withIsolatedArchive(item.filename,e.manifest,copy=>attest.auditAttestedQuarantine(copy,archiveId,e.record.incidentHead,e.record.incidentCount,e.chain,attestors,witnesses,epochs,forbidden,initialPin,witnessPin,attestorPin,item.checkpointTip));
+ const result=withIsolatedArchive(item.filename,e.manifest,copy=>auditInProcess([copy,archiveId,e.record.incidentHead,e.record.incidentCount,e.chain,attestors,witnesses,epochs,forbidden,initialPin,witnessPin,attestorPin,item.checkpointTip]));
  incidents+=result.incidentsChecked;seen.add(item.checkpointTip);paths.add(item.filename);
  }
  if(seen.size!==expected.size)deny("incomplete historical archive coverage");
- return Object.freeze({...a,archivesChecked:seen.size,archiveBytesChecked:total,historicalIncidentsChecked:incidents,historicalArtifactBytesReverified:true,historicalQuarantineArchivesReverified:true,isolatedArchiveSnapshots:true,actualExternalRetentionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ return Object.freeze({...a,archivesChecked:seen.size,archiveBytesChecked:total,historicalIncidentsChecked:incidents,historicalArtifactBytesReverified:true,historicalQuarantineArchivesReverified:true,isolatedArchiveSnapshots:true,separateArchiveAuditProcess:true,actualExternalRetentionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
 }
 module.exports={DOMAIN,MAX_FILE,MAX_TOTAL,MAX_FILES,auditHistoricalArchives};
