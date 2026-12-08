@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v227 remote recovery receipt reconciliation regressions
+name: PALACO INDUSTRIE v192-v228 signed reconciliation checkpoint witness regressions
 
 on:
   push:
@@ -41,6 +41,7 @@ on:
       - "security/v225-*"
       - "security/v226-*"
       - "security/v227-*"
+      - "security/v228-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -77,6 +78,7 @@ on:
       - "tests/v225-*"
       - "tests/v226-*"
       - "tests/v227-*"
+      - "tests/v228-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -178,3 +180,5 @@ jobs:
         run: node --test tests/v226-remote-recovery-retrieval.test.js
       - name: v227 burned readback offline reconciliation and signed historical conflicts
         run: node --test tests/v227-remote-recovery-reconciliation.test.js
+      - name: v228 signed reconciliation checkpoints with independent historical witnesses
+        run: node --test tests/v228-reconciliation-checkpoint-witnesses.test.js
