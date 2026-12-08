@@ -517,3 +517,21 @@ test("v267 compatible prefix cannot create conflict incident",t=>{const x=fixtur
 test("v267 stale external conflict anchor denied",t=>{const x=fixture267(t);x.register();assert.throws(()=>x.audit(),/external quarantine head mismatch/);});
 test("v267 deleted historical conflict detected",t=>{const x=fixture267(t),r=x.register(),d=new DatabaseSync(x.file);try{d.exec("DELETE FROM v267_incidents");}finally{d.close();}assert.throws(()=>x.audit(r.digest,1),/quarantine history incomplete/);});
 test("v267 failed incident insertion rolls back atomically",t=>{const x=fixture267(t),d=new DatabaseSync(x.file);try{d.exec("CREATE TRIGGER reject_incident BEFORE INSERT ON v267_incidents BEGIN SELECT RAISE(ABORT,'synthetic incident failure'); END;");}finally{d.close();}assert.throws(()=>x.register(),/synthetic incident failure/);assert.equal(x.audit().incidentsChecked,0);});
+
+
+const attest268=require("../security/v268-independent-historical-conflict-attestation");
+function fixture268(t){
+ const x=fixture267(t),r=x.register(),p=x.x.p,bs=x.x.bs,ws=x.x.pins,wp=x.x.pin,keys=["conflict268-a","conflict268-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=attest268.roster(p,bs,ws,wp,pins);
+ function make(record){return {record,signatures:keys.map(k=>({attestorId:k.id,signature:sign(null,attest268.payload(record),k.privateKey).toString("base64")}))};}
+ const first=make({sequence:1,previous:attest268.genesis(x.pin,pin),policy:x.pin,attestorPin:pin,incidentCount:0,incidentHead:x.g});
+ const second=make({...first.record,sequence:2,previous:attest268.checkpointDigest(first),incidentCount:1,incidentHead:r.digest});
+ function audit(chain=[first,second],tip=attest268.checkpointDigest(chain[chain.length-1])){return attest268.auditAttested(x.file,p,bs,ws,wp,x.pin,r.digest,1,pins,pin,chain,tip);}
+ return {x,p,bs,ws,wp,pins,pin,first,second,make,audit};
+}
+test("v268 independent conflict attestations verify incident history",t=>{const x=fixture268(t),v=x.audit();assert.equal(v.checkpointsChecked,2);assert.equal(v.attestorSignaturesChecked,4);assert.equal(v.historicalPrefixesReverified,true);assert.equal(v.recoveryBlocked,true);assert.equal(v.authorization,"DENY");});
+test("v268 unsigned signature metadata denied",t=>{const x=fixture268(t);x.second.signatures[0].extra=true;assert.throws(()=>x.audit(),/invalid checkpoint record/);});
+test("v268 unsigned checkpoint metadata denied",t=>{const x=fixture268(t);x.second.extra=true;assert.throws(()=>x.audit(),/invalid checkpoint record/);});
+test("v268 witness key reuse under alternate identity denied",t=>{const x=fixture268(t);assert.throws(()=>attest268.roster(x.p,x.bs,x.ws,x.wp,[{...x.ws[0],id:"alternate-attestor"},x.pins[1]]),/non-independent/);});
+test("v268 stale checkpoint terminal denied",t=>{const x=fixture268(t);assert.throws(()=>x.audit(undefined,attest268.checkpointDigest(x.first)),/checkpoint terminal mismatch/);});
+test("v268 conflicting equal-count checkpoint denied",t=>{const x=fixture268(t),b=x.make({...x.second.record,sequence:3,previous:attest268.checkpointDigest(x.second),incidentHead:"f".repeat(64)});assert.throws(()=>x.audit([x.first,x.second,b]),/checkpoint rollback or conflict/);});
