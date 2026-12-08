@@ -50,8 +50,14 @@ function auditSignedRuntime(args,gate,timeoutMs=30000){
  if(!Array.isArray(args)||args.length!==11)deny("invalid recovery audit request");
  const q=structuredClone(args);
  const roles=[...q[1].runtimePins,...q[1].reviewers,...q[1].signers,...q[6],...q[5].flatMap(b=>[...b.attestors,...b.custodians])];
- const blocked=new Set([...q[1].forbidden,...q[1].runtimeForbidden,...q[5].flatMap(b=>[...b.p.forbidden,...b.p.runtimeForbidden]),...roles.map(k=>hash(createPublicKey(k.publicKeyPem).export({type:"spki",format:"der"})))]);
- if(g.pins.some(k=>roles.some(r=>r.id===k.id)||blocked.has(hash(createPublicKey(k.publicKeyPem).export({type:"spki",format:"der"})))))deny("non-independent recovery runtime signer");
+ const forbidden=new Set([...q[1].forbidden,...q[1].runtimeForbidden,...q[5].flatMap(b=>[...b.p.forbidden,...b.p.runtimeForbidden])]);
+ const roleKeys=new Set(roles.map(k=>hash(createPublicKey(k.publicKeyPem).export({type:"spki",format:"der"}))));
+ for(const k of g.pins){
+ const fp=hash(createPublicKey(k.publicKeyPem).export({type:"spki",format:"der"}));
+ if(roles.some(r=>r.id===k.id))deny("non-independent recovery runtime signer: ROLE_ID_CONFLICT");
+ if(roleKeys.has(fp))deny("non-independent recovery runtime signer: ROLE_KEY_CONFLICT");
+ if(forbidden.has(fp))deny("non-independent recovery runtime signer: FORBIDDEN_KEY");
+ }
  const checked=verifyManifest(g.chain,g.manifest,g.pins,g.forbidden,g.rosterPin,g.terminalPin,g.expectedGeneration,g.expectedCommit);
  const v=runtime.auditVerified(q,g.manifest,checked.manifestDigest,timeoutMs);
  return Object.freeze({...v,runtimeSignaturesVerified:true,runtimeGeneration:checked.generation,runtimeCommit:checked.commit,runtimeTerminalPin:checked.terminalPin,gitHubCommitIndependentlyVerified:false,externalRuntimeAnchorAuthenticated:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
