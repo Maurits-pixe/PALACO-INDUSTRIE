@@ -3,7 +3,7 @@
 // The original v228 checkpoint ledger remains immutable and uses its historical roster.
 const {createHash}=require("node:crypto");
 const {ReconciliationWitnessSuccession}=require("./v229-reconciliation-witness-succession");
-const {rosterDigest,verifyQuorum,NO_CONFLICT}=require("./v228-reconciliation-checkpoint-witnesses");
+const {rosterDigest,NO_CONFLICT}=require("./v228-reconciliation-checkpoint-witnesses");
 const DOMAIN="PALACO-INDUSTRIE/v230/epoch-reconciliation-checkpoint/1";
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const HEX=/^[0-9a-f]{64}$/;
@@ -88,14 +88,8 @@ class EpochReconciliationCheckpoints{
   const signer=this._generation(state,generation);
   this.checkpoints._separation(signer.trust,publicationTrust,anchors);
   const evidence=this._evidence(publicationTrust,anchors);
-  const prior=this.db.prepare("SELECT checkpoint_json FROM v230_checkpoints ORDER BY revision DESC LIMIT 1").get();
-  if(prior){
-   const old=JSON.parse(prior.checkpoint_json);
-   if(old.reconciliationHash===evidence.reconciliationHash&&
-      old.conflictHash===evidence.conflictHash&&
-      old.publicationHash===evidence.publicationHash)
-    deny("repeated checkpoint for unchanged reconciliation state");
-  }
+  // New witness generation is itself fresh cryptographic evidence: a new epoch
+  // may re-attest unchanged recovered data, never issue twice in one generation.
   return Object.freeze({domain:DOMAIN,registerId:this.registerId,
    revision:generation,predecessor:current.hash,generation,
    transitionHash:signer.transition,attestationHash:signer.attestation,
@@ -108,33 +102,7 @@ class EpochReconciliationCheckpoints{
   const signer=this._generation(state,cp.generation);
   if(cp.signerRoster!==rosterDigest(signer.trust))
    deny("wrong historical signer roster for epoch checkpoint");
-  // Reuse Ed25519 quorum verifier without changing the existing v228 writer.
-  const wrapper={domain:"PALACO-INDUSTRIE/v228/independent-reconciliation-checkpoint/1",
-   registerId:cp.registerId,revision:cp.revision,predecessor:cp.predecessor,
-   reconciliationSequence:cp.reconciliationSequence,
-   reconciliationHash:cp.reconciliationHash,conflictHash:cp.conflictHash,
-   publicationSequence:cp.publicationSequence,publicationHash:cp.publicationHash,
-   recoveryRevision:cp.v228Revision,recoveryCheckpointHash:cp.v228Hash,
-   signerRoster:cp.signerRoster,authorization:"DENY"};
-  // Epoch-specific signatures must cover v230 bytes, including the authenticated
-  // generation and attestations, rather than the old v228 message.
-  const {keys}=require("./v216-witness-succession");
-  const {verify}=require("node:crypto");
-  const roster=keys(signer.trust),message=bytes(cp);
-  if(!Array.isArray(signatures)||signatures.length<2||signatures.length>roster.size)
-   deny("two separate epoch reconciliation signatures required");
-  const seen=new Set();
-  for(const s of signatures){
-   if(!obj(s)||!roster.has(s.witnessId)||seen.has(s.witnessId))
-    deny("duplicate or untrusted epoch reconciliation signer");
-   seen.add(s.witnessId);
-   if(typeof s.signature!=="string"||!/^[A-Za-z0-9+/]{86}==$/.test(s.signature))
-    deny("malformed epoch reconciliation signature");
-   const raw=Buffer.from(s.signature,"base64");
-   if(raw.length!==64||raw.toString("base64")!==s.signature||
-     !verify(null,message,roster.get(s.witnessId).key,raw))
-    deny("invalid epoch reconciliation signature");
-  }
+  const witnesses=this._verifyEpochSignatures(cp,signatures,signer.trust);
   const expected=this.candidate(externalPrevious,v229Pin,v228Pin,publicationTrust,anchors);
   if(JSON.stringify(expected)!==JSON.stringify(cp))
    deny("stale epoch reconciliation checkpoint candidate");
@@ -153,7 +121,7 @@ class EpochReconciliationCheckpoints{
     cp.revision,cp.generation,JSON.stringify(cp),JSON.stringify(signatures),hash);
    this.db.exec("COMMIT");
    return Object.freeze({verdict:"ROTATED_EPOCH_RECONCILIATION_CHECKPOINT_ARCHIVED_ONLY",
-    revision:cp.revision,generation:cp.generation,witnesses:seen.size,
+    revision:cp.revision,generation:cp.generation,witnesses,
     hash,authorization:"DENY"});
   }catch(error){this.db.exec("ROLLBACK");throw error;}
  }
@@ -186,10 +154,6 @@ class EpochReconciliationCheckpoints{
     deny("signed conflict continuity violated across generations");
    if(cp.conflictHash!==NO_CONFLICT&&cp.conflictHash!==evidence.conflictHash)
     deny("historical epoch signed conflict is missing");
-   if(previousState&&previousState.reconciliationHash===cp.reconciliationHash&&
-      previousState.publicationHash===cp.publicationHash&&
-      previousState.conflictHash===cp.conflictHash)
-    deny("duplicate historical epoch checkpoint without new evidence");
    this.checkpoints._separation(signer.trust,publicationTrust,anchors);
    this._verifyEpochSignatures(cp,JSON.parse(row.signatures_json),signer.trust);
    predecessor=row.checkpoint_hash;prevRec=cp.reconciliationSequence;
