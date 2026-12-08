@@ -704,3 +704,16 @@ test("v278 signed report digest substitution denied",()=>{const x=fixture278();a
 test("v278 forged witness signature denied",()=>{const x=fixture278(),c=x.make();c.signatures[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>x.audit(c),/parser witness signature mismatch/);});
 test("v278 duplicate witness key under alternate identity denied",()=>{const x=fixture278();assert.throws(()=>provenance278.roster([x.pins[0],{...x.pins[0],id:"alternate"}]),/duplicate witness key/);});
 test("v278 substituted witness anchor denied",()=>{const x=fixture278();assert.throws(()=>x.audit(undefined,undefined,undefined,"f".repeat(64)),/parser witness anchor mismatch/);});
+
+
+const syntax279=require("../security/v279-isolated-syntax-reproduction");
+function fixture279(code){
+ const x=fixture276();x.sources[0].source=code;x.manifest[0].sha256=createHash("sha256").update(code).digest("hex");
+ return {x,audit(){return syntax279.audit(x.root,x.manifest,x.sources,x.anchor());}};
+}
+test("v279 anchored CommonJS syntax reproduction does not execute source",()=>{const x=fixture279('throw new Error("must not execute"); require("./v275-leaf");'),v=x.audit();assert.equal(v.syntaxChecksPassed,2);assert.equal(v.sourceExecuted,false);assert.equal(v.actualImportsIndependentlyParsed,false);assert.equal(v.isolatedSandboxVerified,false);assert.equal(v.authorization,"DENY");assert.equal(v.syntaxReportDigest,x.audit().syntaxReportDigest);});
+test("v279 invalid JavaScript denied despite matching source anchor",()=>{const x=fixture279("const = ;");assert.throws(()=>x.audit(),/syntax check failed/);});
+test("v279 CommonJS profile rejects static ESM import syntax",()=>{const x=fixture279('import x from "./v275-leaf.js";');assert.throws(()=>x.audit(),/syntax check failed/);});
+test("v279 syntax check does not claim dynamic import detection",()=>{const x=fixture279('import("./v275-leaf.js");');assert.equal(x.audit().actualImportsIndependentlyParsed,false);});
+test("v279 modified source fails before syntax reproduction",()=>{const x=fixture279("const x=1;");x.x.sources[0].source+=" ";assert.throws(()=>x.audit(),/source digest mismatch/);});
+test("v279 aggregate syntax budget enforced",()=>{const x=fixture279("//"+"a".repeat(2000000));assert.throws(()=>x.audit(),/syntax reproduction budget exceeded/);});
