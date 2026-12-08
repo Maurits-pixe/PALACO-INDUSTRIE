@@ -458,10 +458,25 @@ function fixture264(t){
  function open(){return db.issue(x.p,x.bs,x.ws,x.wp,x.x.pins,x.x.pin,chain,tip,pins,pin,receipts,x.artifacts,previous,2,30000);}
  function responses(s){return keys.map(k=>({custodianId:k.id,signature:sign(null,availability263.responsePayload(s.challenge,k.id),k.privateKey).toString("base64"),artifact:Buffer.from("archive-1")}));}
  function audit(h=db.head()){return registry264.audit(file,x.z.pin,h.digest,h.count);}
- return {file,db,policy:x.z.pin,open,responses,audit};
+ const bundle={p:x.p,bundles:x.bs,witnesses:x.ws,witnessPin:x.wp,attestors:x.x.pins,attestorPin:x.x.pin,chain,checkpointTip:tip,custodians:pins,custodianPin:pin,receipts,artifacts:x.artifacts,receiptTip:previous};
+ return {file,db,policy:x.z.pin,open,responses,audit,bundle};
 }
 test("v264 verified challenge persists across reopen",t=>{const x=fixture264(t),s=x.open(),v=s.complete(x.responses(s));assert.equal(v.durableConsumptionRecorded,true);const d=new registry264.DurableQuarantineChallengeRegistry(x.file,x.policy);try{assert.equal(d.status(s.challenge),"VERIFIED");assert.equal(x.audit().eventsChecked,3);}finally{d.close();}});
 test("v264 failed challenge permanently consumed",t=>{const x=fixture264(t),s=x.open();assert.throws(()=>s.complete([]),/two custody responses/);assert.equal(x.db.status(s.challenge),"REJECTED");assert.throws(()=>s.complete(x.responses(s)),/consumed/);assert.equal(x.audit().counts.REJECTED,1);});
 test("v264 stale external anchor denied",t=>{const x=fixture264(t),h=x.db.head();x.open();assert.throws(()=>x.audit(h),/external challenge head mismatch/);});
 test("v264 interrupted terminal transaction retains pending evidence state",t=>{const x=fixture264(t),s=x.open(),d=new DatabaseSync(x.file);try{d.exec("CREATE TRIGGER reject_terminal BEFORE UPDATE ON v264_states WHEN NEW.state='VERIFIED' BEGIN SELECT RAISE(ABORT,'synthetic terminal failure'); END;");}finally{d.close();}assert.throws(()=>s.complete(x.responses(s)),/synthetic terminal failure/);assert.equal(x.audit().counts.PENDING,1);assert.throws(()=>s.complete(x.responses(s)),/consumed/);});
 test("v264 verified terminal evidence tampering denied",t=>{const x=fixture264(t),s=x.open();s.complete(x.responses(s));const d=new DatabaseSync(x.file);try{d.exec("UPDATE v264_events SET evidence='null' WHERE state='VERIFIED'");}finally{d.close();}assert.throws(()=>x.audit(),/event digest mismatch/);});
+
+const evidence265=require("../security/v265-historical-quarantine-challenge-response-evidence");
+function fixture265(t){
+ const x=fixture264(t);
+ function audit(bs=[x.bundle],h=x.db.head()){return evidence265.auditResponses(x.file,x.policy,h.digest,h.count,bs);}
+ function rewrite(fn){const d=new DatabaseSync(x.file);try{const rows=d.prepare("SELECT * FROM v264_events ORDER BY sequence").all();let prev=registry264.genesis(x.policy);for(const r of rows){fn(r);const digest=createHash("sha256").update(JSON.stringify([registry264.DOMAIN,"EVENT",r.sequence,prev,r.nonce,r.binding,r.state,r.evidence])).digest("hex");d.prepare("UPDATE v264_events SET previous=?,evidence=?,digest=? WHERE sequence=?").run(prev,r.evidence,digest,r.sequence);prev=digest;}d.prepare("UPDATE v264_head SET digest=?").run(prev);}finally{d.close();}}
+ return {x,audit,rewrite};
+}
+test("v265 historical response signatures reverified independently",t=>{const x=fixture265(t),s=x.x.open();s.complete(x.x.responses(s));const v=x.audit();assert.equal(v.historicalResponsesReverified,true);assert.equal(v.historicalResponseSignaturesChecked,2);assert.equal(v.historicalArtifactBytesReverified,false);assert.equal(v.historicalDeadlineIndependentlyVerified,false);assert.equal(v.authorization,"DENY");});
+test("v265 forged historical response denied even with rehashed ledger",t=>{const x=fixture265(t),s=x.x.open();s.complete(x.x.responses(s));x.rewrite(r=>{if(r.state==="VERIFIED"){const p=JSON.parse(r.evidence);p[0].signature=Buffer.alloc(64).toString("base64");r.evidence=JSON.stringify(p);}});assert.throws(()=>x.audit(),/historical response signature mismatch/);});
+test("v265 missing historical custody bundle denied",t=>{const x=fixture265(t);x.x.open();assert.throws(()=>x.audit([]),/bundle missing/);});
+test("v265 duplicate historical custody bundle denied",t=>{const x=fixture265(t);assert.throws(()=>x.audit([x.x.bundle,x.x.bundle]),/duplicate custody bundle/);});
+test("v265 rejected challenge never contributes verified signatures",t=>{const x=fixture265(t),s=x.x.open();assert.throws(()=>s.complete([]),/two custody responses/);const v=x.audit();assert.equal(v.counts.REJECTED,1);assert.equal(v.historicalVerifiedChallengesChecked,0);assert.equal(v.historicalResponseSignaturesChecked,0);});
+test("v265 response replay across challenge nonces denied",t=>{const x=fixture265(t),a=x.x.open(),b=x.x.open();a.complete(x.x.responses(a));b.complete(x.x.responses(b));let first;x.rewrite(r=>{if(r.state==="VERIFIED"){if(first===undefined)first=r.evidence;else r.evidence=first;}});assert.throws(()=>x.audit(),/historical response signature mismatch/);});
