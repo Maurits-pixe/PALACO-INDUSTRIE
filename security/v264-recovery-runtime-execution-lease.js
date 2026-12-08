@@ -3,6 +3,7 @@ const {DatabaseSync}=require("node:sqlite");
 const {createHash,randomBytes}=require("node:crypto");
 const fs=require("node:fs"),path=require("node:path");
 const registry=require("./v263-durable-recovery-runtime-generation-registry");
+const ledger=require("./v265-recovery-runtime-lease-ledger");
 const DOMAIN="PALACO-INDUSTRIE/v264/recovery-runtime-lease/1";
 function deny(s){throw Error("DENY: "+s);}
 function hash(x){return createHash("sha256").update(JSON.stringify(x)).digest("hex");}
@@ -26,12 +27,14 @@ function auditWithLease(file,pin,digest,generation,gate,args,timeoutMs=30000){
  tx(db,()=>{
  head(db,pin,digest,generation);
  db.exec("CREATE TABLE IF NOT EXISTS v264_leases(nonce TEXT PRIMARY KEY NOT NULL,binding TEXT NOT NULL,generation INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('PENDING','VERIFIED','REJECTED')),result_digest TEXT)");
+ ledger.initialize(db,pin);ledger.preflight(db,pin);
  if(db.prepare("SELECT nonce FROM v264_leases WHERE state='PENDING' LIMIT 1").get())deny("pending lease requires review");
  if(db.prepare("SELECT COUNT(*) AS n FROM v264_leases").get().n>=10000)deny("lease capacity exhausted");
  db.prepare("INSERT INTO v264_leases VALUES(?,?,?,?,'PENDING',NULL)").run(nonce,binding,generation,digest);
+ ledger.append(db,pin,nonce,binding,generation,digest,"PENDING",null);
  });
- function finalize(state,resultDigest){tx(db,()=>{head(db,pin,digest,generation);
- if(db.prepare("UPDATE v264_leases SET state=?,result_digest=? WHERE nonce=? AND binding=? AND generation=? AND head=? AND state='PENDING' AND result_digest IS NULL").run(state,resultDigest,nonce,binding,generation,digest).changes!==1)deny("lease continuity failure");});}
+ function finalize(state,resultDigest){tx(db,()=>{head(db,pin,digest,generation);ledger.preflight(db,pin);
+ if(db.prepare("UPDATE v264_leases SET state=?,result_digest=? WHERE nonce=? AND binding=? AND generation=? AND head=? AND state='PENDING' AND result_digest IS NULL").run(state,resultDigest,nonce,binding,generation,digest).changes!==1)deny("lease continuity failure");ledger.append(db,pin,nonce,binding,generation,digest,state,resultDigest);});}
  let result;
  try{result=registry.auditRegisteredHistoricalArchives(file,pin,digest,generation,g,request,timeoutMs);}catch(e){finalize("REJECTED",null);throw e;}
  const resultDigest=hash([DOMAIN,"RESULT",binding,result]);finalize("VERIFIED",resultDigest);
