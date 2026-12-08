@@ -6,6 +6,7 @@ const {responsePayload,MAX_BYTES}=require("./v221-independent-custody-challenge-
 const {DurableCustodyChallengeRegistry}=require("./v222-durable-custody-challenge-registry");
 const {resolvePublicIPv4,pinnedLookup,validateIndependentAnswers}=require("./v224-network-egress-guard");
 const {assertSocketPeer}=require("./v225-authenticated-socket-peer");
+const {validateResponseHeaders,createArtifactAccumulator}=require("./v226-adversarial-transport-verification");
 const HEX=/^[a-f0-9]{64}$/;
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function deny(s){throw new Error("DENY: "+s);}
@@ -38,17 +39,11 @@ function retrieve(endpoint,challenge,timeoutMs,address){
  req=https.request(endpoint.url,{method:"POST",family:4,autoSelectFamily:false,lookup:pinnedLookup(endpoint.hostname,address),agent:false,rejectUnauthorized:true,minVersion:"TLSv1.2",checkServerIdentity:(host,cert)=>checkCertificate(host,cert,endpoint.spkiSha256),headers:{"content-type":"application/json","content-length":payload.length,"accept":"application/octet-stream","accept-encoding":"identity"}},res=>{
  try{
  assertSocketPeer(res.socket,address);
- if(res.statusCode!==200)deny("unexpected HTTP status; redirects forbidden");
- if(res.headers["content-encoding"]&&res.headers["content-encoding"]!=="identity")deny("encoded artifact forbidden");
- if(res.headers["content-type"]!=="application/octet-stream")deny("unexpected content type");
- const length=res.headers["content-length"],sig=res.headers["x-palaco-signature"];
- if(typeof length!=="string"||length!==String(challenge.artifactBytes)||challenge.artifactBytes>MAX_BYTES)deny("invalid content length");
- if(typeof sig!=="string"||!/^[A-Za-z0-9+/]{86}==$/.test(sig))deny("invalid response signature header");
- if(res.headers["x-palaco-custodian"]!==endpoint.custodianId)deny("custodian response mismatch");
- let size=0;const chunks=[];
- res.on("data",chunk=>{if(settled)return;size+=chunk.length;if(size>challenge.artifactBytes){finish(new Error("DENY: oversized response"));return;}chunks.push(chunk);});
+ const sig=validateResponseHeaders(res,challenge,endpoint.custodianId);
+ const accumulator=createArtifactAccumulator(challenge);
+ res.on("data",chunk=>{if(settled)return;try{accumulator.push(chunk);}catch(e){finish(e);}});
  res.on("error",finish);res.on("aborted",()=>finish(new Error("DENY: response aborted")));
- res.on("end",()=>{if(size!==challenge.artifactBytes||!res.complete)return finish(new Error("DENY: truncated response"));finish(null,{custodianId:endpoint.custodianId,signature:sig,artifact:Buffer.concat(chunks,size)});});
+ res.on("end",()=>{if(settled)return;try{finish(null,{custodianId:endpoint.custodianId,signature:sig,artifact:accumulator.finish(res.complete,res.rawTrailers)});}catch(e){finish(e);}});
  }catch(e){finish(e);}
  });
  req.on("socket",socket=>{socket.once("secureConnect",()=>{try{assertSocketPeer(socket,address);}catch(e){finish(e);}});});
