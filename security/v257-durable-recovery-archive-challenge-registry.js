@@ -31,7 +31,7 @@ function replay(db,policy,head,count){
  const old=states.get(r.nonce);
  if(!old){if(r.state!=="ISSUED"||states.size>=10000)deny("invalid initial challenge state");
  const c=JSON.parse(r.evidence);if(c.policy!==policy||c.nonce!==r.nonce||binding(c)!==r.binding)deny("challenge evidence binding mismatch");}
- else if(old.binding!==r.binding||r.evidence!=="null"||!((old.state==="ISSUED"&&r.state==="PENDING")||(old.state==="PENDING"&&["VERIFIED","REJECTED"].includes(r.state))))deny("invalid challenge transition");
+ else if(old.binding!==r.binding||(r.state!=="VERIFIED"&&r.evidence!=="null")||!((old.state==="ISSUED"&&r.state==="PENDING")||(old.state==="PENDING"&&["VERIFIED","REJECTED"].includes(r.state))))deny("invalid challenge transition");
  const d=event(n,prev,r.nonce,r.binding,r.state,r.evidence);if(d!==r.digest)deny("challenge event digest mismatch");
  states.set(r.nonce,r);prev=d;
  }
@@ -61,20 +61,20 @@ class DurableRecoveryChallengeRegistry{
  this.#tx(()=>{const h=current(this.#db,this.#policy),v=replay(this.#db,this.#policy,h.digest,h.sequence);
  if(v.total>=10000||h.sequence>29997)deny("challenge capacity exhausted");
  this.#db.prepare("INSERT INTO v257_states VALUES(?,?,'ISSUED')").run(c.nonce,b);append(this.#db,this.#policy,c,b,"ISSUED",JSON.stringify(c));});
- const transition=(from,to)=>this.#tx(()=>{const h=current(this.#db,this.#policy);replay(this.#db,this.#policy,h.digest,h.sequence);
+ const transition=(from,to,evidence="null")=>this.#tx(()=>{const h=current(this.#db,this.#policy);replay(this.#db,this.#policy,h.digest,h.sequence);
  if(this.#db.prepare("UPDATE v257_states SET state=? WHERE nonce=? AND binding=? AND state=?").run(to,c.nonce,b,from).changes!==1)deny("challenge missing, altered or consumed");
- append(this.#db,this.#policy,c,b,to,"null");});
+ append(this.#db,this.#policy,c,b,to,evidence);});
  const complete=responses=>{
  transition("ISSUED","PENDING");let v;
  try{v=s.complete(responses);}catch(e){transition("PENDING","REJECTED");throw e;}
- transition("PENDING","VERIFIED");return Object.freeze({...v,durableConsumptionRecorded:true});};
+ transition("PENDING","VERIFIED",JSON.stringify(v.responseEvidence));return Object.freeze({...v,durableConsumptionRecorded:true});};
  return Object.freeze({challenge:c,complete});
  }
  status(c){current(this.#db,this.#policy);const r=this.#db.prepare("SELECT * FROM v257_states WHERE nonce=?").get(c.nonce);if(!r||r.binding!==binding(c))deny("challenge missing or altered");return r.state;}
 }
-function audit(file,policy,head,count){
+function audit(file,policy,head,count,historical){
  const db=open(file,true);try{db.exec("BEGIN");const c=db.prepare("PRAGMA integrity_check").all();if(c.length!==1||c[0].integrity_check!=="ok")deny("SQLite integrity failure");
- const v=replay(db,policy,head,count);return Object.freeze({verdict:v.counts.ISSUED+v.counts.PENDING?"CHALLENGE_RECOVERY_REVIEW_REQUIRED":"ANCHORED_CHALLENGE_HISTORY_ONLY",eventsChecked:count,counts:Object.freeze(v.counts),total:v.total,historicalResponsesReverified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ const v=replay(db,policy,head,count);if(historical!==undefined){if(typeof historical!=="function")deny("invalid historical audit");historical(db.prepare("SELECT sequence,nonce,state,evidence FROM v257_events ORDER BY sequence").all());}return Object.freeze({verdict:v.counts.ISSUED+v.counts.PENDING?"CHALLENGE_RECOVERY_REVIEW_REQUIRED":"ANCHORED_CHALLENGE_HISTORY_ONLY",eventsChecked:count,counts:Object.freeze(v.counts),total:v.total,historicalResponsesReverified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
  }finally{db.close();}
 }
 module.exports={DOMAIN,genesis,DurableRecoveryChallengeRegistry,audit};
