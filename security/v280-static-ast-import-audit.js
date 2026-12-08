@@ -15,7 +15,10 @@ function extract(ast){
  seen.add(n);
  if(typeof n.type!=="string")deny("invalid AST node");
  if(["ImportExpression","ImportDeclaration","ExportAllDeclaration","ExportNamedDeclaration","ExportDefaultDeclaration","WithStatement"].includes(n.type))deny("unsupported import syntax");
- if(n.type==="Identifier"&&["eval","Function","module","process","global","globalThis","Reflect"].includes(n.name))deny("unsupported loader capability");
+ if(n.type==="Identifier"&&["eval","Function","process","global","globalThis","Reflect","arguments"].includes(n.name))deny("unsupported loader capability");
+ if(n.type==="Identifier"&&n.name==="module"){
+ if(!p||p.type!=="MemberExpression"||key!=="object"||p.computed||p.optional||p.property?.type!=="Identifier"||p.property.name!=="exports")deny("unsupported loader capability");
+ }
  if(n.type==="Identifier"&&n.name==="require"){
  if(!p||p.type!=="CallExpression"||key!=="callee"||p.optional||!Array.isArray(p.arguments)||p.arguments.length!==1||p.arguments[0].type!=="Literal"||typeof p.arguments[0].value!=="string")deny("unsupported require reference");
  const spec=p.arguments[0].value;
