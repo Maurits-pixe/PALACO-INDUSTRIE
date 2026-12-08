@@ -5,6 +5,7 @@ const {performance}=require("node:perf_hooks");
 const {responsePayload,MAX_BYTES}=require("./v221-independent-custody-challenge-response");
 const {DurableCustodyChallengeRegistry}=require("./v222-durable-custody-challenge-registry");
 const {resolvePublicIPv4,pinnedLookup,validateIndependentAnswers}=require("./v224-network-egress-guard");
+const {assertSocketPeer}=require("./v225-authenticated-socket-peer");
 const HEX=/^[a-f0-9]{64}$/;
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function deny(s){throw new Error("DENY: "+s);}
@@ -36,6 +37,7 @@ function retrieve(endpoint,challenge,timeoutMs,address){
  try{
  req=https.request(endpoint.url,{method:"POST",family:4,autoSelectFamily:false,lookup:pinnedLookup(endpoint.hostname,address),agent:false,rejectUnauthorized:true,minVersion:"TLSv1.2",checkServerIdentity:(host,cert)=>checkCertificate(host,cert,endpoint.spkiSha256),headers:{"content-type":"application/json","content-length":payload.length,"accept":"application/octet-stream","accept-encoding":"identity"}},res=>{
  try{
+ assertSocketPeer(res.socket,address);
  if(res.statusCode!==200)deny("unexpected HTTP status; redirects forbidden");
  if(res.headers["content-encoding"]&&res.headers["content-encoding"]!=="identity")deny("encoded artifact forbidden");
  if(res.headers["content-type"]!=="application/octet-stream")deny("unexpected content type");
@@ -49,6 +51,7 @@ function retrieve(endpoint,challenge,timeoutMs,address){
  res.on("end",()=>{if(size!==challenge.artifactBytes||!res.complete)return finish(new Error("DENY: truncated response"));finish(null,{custodianId:endpoint.custodianId,signature:sig,artifact:Buffer.concat(chunks,size)});});
  }catch(e){finish(e);}
  });
+ req.on("socket",socket=>{socket.once("secureConnect",()=>{try{assertSocketPeer(socket,address);}catch(e){finish(e);}});});
  req.on("error",finish);
  timer=setTimeout(()=>finish(new Error("DENY: transport deadline exceeded")),timeoutMs);
  req.end(payload);
