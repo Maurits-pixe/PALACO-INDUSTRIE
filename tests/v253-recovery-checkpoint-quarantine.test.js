@@ -309,3 +309,9 @@ test("quarantine rejects stale empty anchor after incident registration",t=>{con
 test("conflict evidence with substituted terminal anchor denied",t=>{const x=fixture253(t);assert.throws(()=>quarantine253.compare(x.p,x.left,x.right,x.tip(x.left),"0".repeat(64)),/checkpoint terminal mismatch/);});
 test("duplicate checkpoint signer cannot establish quarantine evidence",t=>{const x=fixture253(t);x.right[1].signatures[1]={...x.right[1].signatures[0]};assert.throws(()=>x.register(),/invalid checkpoint signature/);assert.equal(x.audit().incidentsChecked,0);});
 test("tampered incident conflict position denied",t=>{const x=fixture253(t),r=x.register();x.mutate("UPDATE v253_incidents SET conflict_sequence=1");assert.throws(()=>x.audit(r.digest,1),/quarantine evidence mismatch/);});
+
+
+test("verified quarantine prefixes include genesis and incident head",t=>{const x=fixture253(t),r=x.register();let seen;const v=quarantine253.audit(x.file,x.p,x.pin,r.digest,1,p=>{seen=p;});assert.deepEqual(seen,[x.g,r.digest]);assert.equal(Object.isFrozen(seen),true);assert.equal(v.recoveryBlocked,true);});
+test("empty quarantine prefix contains only genesis",t=>{const x=fixture253(t);let seen;quarantine253.audit(x.file,x.p,x.pin,x.g,0,p=>{seen=p;});assert.deepEqual(seen,[x.g]);});
+test("invalid historical audit callback denied",t=>{const x=fixture253(t);assert.throws(()=>quarantine253.audit(x.file,x.p,x.pin,x.g,0,{}),/invalid historical audit/);});
+test("corrupted quarantine never exposes historical prefixes",t=>{const x=fixture253(t),r=x.register();x.mutate("UPDATE v253_incidents SET conflict_sequence=1");let called=false;assert.throws(()=>quarantine253.audit(x.file,x.p,x.pin,r.digest,1,()=>{called=true;}),/quarantine evidence mismatch/);assert.equal(called,false);});
