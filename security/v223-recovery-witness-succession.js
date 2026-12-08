@@ -131,7 +131,7 @@ class RecoveryWitnessSuccession{
   return rows;
  }
  candidate(newTrust,externalPrevious,checkpointPin,receiptTrust,pins){
-  const s=this.state();this._separation(s.active,receiptTrust);
+  const s=this.state();this._attestations(s);this._separation(s.active,receiptTrust);
   this._separation(newTrust,receiptTrust);
   if(!obj(externalPrevious)||s.head.generation!==externalPrevious.generation||
     s.head.hash!==externalPrevious.hash)deny("pinned recovery succession predecessor mismatch");
