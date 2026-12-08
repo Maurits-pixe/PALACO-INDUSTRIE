@@ -554,3 +554,21 @@ test("v269 forged historical custody signature denied",t=>{const x=fixture269(t)
 test("v269 altered artifact digest denied",t=>{const x=fixture269(t);x.artifacts[0].digest="0".repeat(64);assert.throws(()=>x.verify(),/receipt binding mismatch/);});
 test("v269 previous ledger witness key reuse denied",t=>{const x=fixture269(t),z=x.x;assert.throws(()=>custody269.roster(z.p,z.bs,z.ws,z.wp,z.pins,z.pin,[{...z.ws[0],id:"alternate-custodian"},x.pins[1]]),/non-independent/);});
 test("v269 stale receipt terminal denied",t=>{const x=fixture269(t);assert.throws(()=>x.verify(undefined,undefined,custody269.receiptDigest(x.receipts[0])),/receipt terminal mismatch/);});
+
+
+const availability270=require("../security/v270-historical-conflict-archive-availability");
+function fixture270(t){
+ const x=fixture269(t),z=x.x,chain=[z.first,z.second],tip=attest268.checkpointDigest(z.second),keys=["availability270-a","availability270-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),pin=custody269.roster(z.p,z.bs,z.ws,z.wp,z.pins,z.pin,pins);
+ let previous=custody269.genesis(z.x.pin,z.pin,pin);
+ const receipts=x.receipts.map(old=>{const record={...old.record,previous,custodianPin:pin},r={record,signatures:keys.map(k=>({custodianId:k.id,signature:sign(null,custody269.payload(record),k.privateKey).toString("base64")}))};previous=custody269.receiptDigest(r);return r;});
+ function open(seq=2,ttl=30000){return availability270.createChallenge(z.p,z.bs,z.ws,z.wp,z.pins,z.pin,chain,tip,pins,pin,receipts,x.artifacts,previous,seq,ttl);}
+ function responses(s){return keys.map(k=>({custodianId:k.id,signature:sign(null,availability270.responsePayload(s.challenge,k.id),k.privateKey).toString("base64"),artifact:Buffer.from("conflict-"+(s.challenge.artifactSequence-1))}));}
+ return {open,responses};
+}
+test("v270 supplied conflict archive bytes and independent signatures verify",t=>{const x=fixture270(t),s=x.open(),v=s.complete(x.responses(s));assert.equal(v.responsesChecked,2);assert.equal(v.responseEvidence.length,2);assert.equal(v.actualExternalRetentionVerified,false);assert.equal(v.durableConsumptionRecorded,false);assert.equal(v.authorization,"DENY");});
+test("v270 same size modified conflict archive consumes failed challenge",t=>{const x=fixture270(t),s=x.open(),r=x.responses(s);r[0].artifact=Buffer.from("conflict-X");assert.throws(()=>s.complete(r),/artifact digest mismatch/);assert.throws(()=>s.complete(x.responses(s)),/already consumed/);});
+test("v270 cross nonce response replay denied",t=>{const x=fixture270(t),a=x.open(),b=x.open();assert.throws(()=>b.complete(x.responses(a)),/response signature mismatch/);});
+test("v270 duplicate custodian response denied",t=>{const x=fixture270(t),s=x.open(),r=x.responses(s);assert.throws(()=>s.complete([r[0],r[0]]),/duplicate custodian/);});
+test("v270 historical conflict artifact selection verified",t=>{const x=fixture270(t),s=x.open(1);assert.equal(s.complete(x.responses(s)).artifactSequence,1);});
+test("v270 excessive challenge lifetime denied",t=>{const x=fixture270(t);assert.throws(()=>x.open(2,60001),/invalid challenge lifetime/);});
