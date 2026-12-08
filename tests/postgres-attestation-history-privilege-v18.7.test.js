@@ -30,7 +30,7 @@ test('v18.7 live PostgreSQL signed attestation history custody privilege drift',
    ['ALTER FUNCTION '+fn+' RESET search_path','config'],
    ['ALTER TABLE '+table+' DISABLE TRIGGER custody_immutable','guard_shape'],
    ['ALTER TABLE '+table+' ENABLE ROW LEVEL SECURITY','durable_table'],
-   ["CREATE FUNCTION palaco_attestation_history_custody.test_replacement_guard() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RETURN NEW; END $; DROP TRIGGER custody_insert ON "+table+"; CREATE TRIGGER custody_insert BEFORE INSERT ON "+table+" FOR EACH ROW EXECUTE FUNCTION palaco_attestation_history_custody.test_replacement_guard()",'guard_shape']
+   ["CREATE FUNCTION palaco_attestation_history_custody.test_replacement_guard() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END;'; DROP TRIGGER custody_insert ON "+table+"; CREATE TRIGGER custody_insert BEFORE INSERT ON "+table+" FOR EACH ROW EXECUTE FUNCTION palaco_attestation_history_custody.test_replacement_guard()",'guard_shape']
   ];
   for(const [sql,field] of cases){
    await c.query('BEGIN');
