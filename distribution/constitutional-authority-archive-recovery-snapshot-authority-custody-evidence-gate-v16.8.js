@@ -8,7 +8,7 @@ const {createAuthorityArchiveCustodyReader}=require('./constitutional-authority-
 const {attestationBytes,verifyAttestation}=require('./constitutional-authority-archive-recovery-snapshot-authority-custody-attestation-v16.4');
 const ISSUE='SELECT challenge FROM palaco_autharchive_attestation.issue($1,$2,$3,$4::bigint,$5)';
 const CONSUME='SELECT challenge,report_digest FROM palaco_autharchive_attestation.consume($1,$2,$3::jsonb)';
-const READ_CHALLENGE='SELECT i.database_id,i.registry_id,i.revision,i.head_digest,i.challenge,'16.4'::text AS protocol,(clock_timestamp()>=i.issued_at AND clock_timestamp()<i.expires_at) AS active, (e.challenge IS NOT NULL) AS consumed FROM palaco_autharchive_attestation.issued i LEFT JOIN palaco_autharchive_attestation.evidence e ON e.challenge=i.challenge WHERE i.challenge=$1 AND i.database_id=$2 AND i.registry_id=$3';
+const READ_CHALLENGE=`SELECT i.database_id,i.registry_id,i.revision,i.head_digest,i.challenge,'16.4'::text AS protocol,(clock_timestamp()>=i.issued_at AND clock_timestamp()<i.expires_at) AS active, (e.challenge IS NOT NULL) AS consumed FROM palaco_autharchive_attestation.issued i LEFT JOIN palaco_autharchive_attestation.evidence e ON e.challenge=i.challenge WHERE i.challenge=$1 AND i.database_id=$2 AND i.registry_id=$3`;
 const HEX=/^[a-f0-9]{64}$/,ID=/^[A-Za-z0-9._-]{1,128}$/;
 const result=(status,extra={})=>Object.freeze({status,...extra,authorization:'DENY',go13:'HOLD',mayAdvance:false,mayPublish:false,mayInstall:false,mayRestore:false,mayRetry:false,maySynchronize:false,mayReconcile:false});
 const one=r=>r?.rowCount===1&&Array.isArray(r.rows)&&r.rows.length===1;
