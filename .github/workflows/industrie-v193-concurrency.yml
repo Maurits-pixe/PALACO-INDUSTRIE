@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v226 authenticated remote recovery receipt regressions
+name: PALACO INDUSTRIE v192-v227 remote recovery receipt reconciliation regressions
 
 on:
   push:
@@ -40,6 +40,7 @@ on:
       - "security/v224-*"
       - "security/v225-*"
       - "security/v226-*"
+      - "security/v227-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -75,6 +76,7 @@ on:
       - "tests/v224-*"
       - "tests/v225-*"
       - "tests/v226-*"
+      - "tests/v227-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -174,3 +176,5 @@ jobs:
         run: node --test tests/v225-recovery-checkpoint-publications.test.js
       - name: v226 mTLS recovery receipt retrieval, nonce proof and source consistency
         run: node --test tests/v226-remote-recovery-retrieval.test.js
+      - name: v227 burned readback offline reconciliation and signed historical conflicts
+        run: node --test tests/v227-remote-recovery-reconciliation.test.js
