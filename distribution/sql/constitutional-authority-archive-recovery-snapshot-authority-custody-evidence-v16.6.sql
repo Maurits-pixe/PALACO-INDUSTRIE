@@ -22,7 +22,7 @@ CREATE TABLE palaco_autharchive_attestation.evidence(
  report jsonb NOT NULL CHECK(jsonb_typeof(report)='object' AND octet_length(report::text)<=131072),
  recorded_at timestamptz NOT NULL,
  CHECK((report->>'challenge') IS NOT DISTINCT FROM challenge),
- CHECK((report->>'protocol') IS NOT DISTINCT FROM '16.4')
+ CONSTRAINT archive_attestation_legacy_report_protocol_v166 CHECK((report->>'protocol') IS NOT DISTINCT FROM '16.4')
 );
 CREATE FUNCTION palaco_autharchive_attestation.immutable()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
