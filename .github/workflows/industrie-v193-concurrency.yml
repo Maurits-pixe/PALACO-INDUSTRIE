@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v225 independent recovery checkpoint receipt regressions
+name: PALACO INDUSTRIE v192-v226 authenticated remote recovery receipt regressions
 
 on:
   push:
@@ -39,6 +39,7 @@ on:
       - "security/v223-*"
       - "security/v224-*"
       - "security/v225-*"
+      - "security/v226-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -73,6 +74,7 @@ on:
       - "tests/v223-*"
       - "tests/v224-*"
       - "tests/v225-*"
+      - "tests/v226-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -170,3 +172,5 @@ jobs:
         run: node --test tests/v224-epoch-recovery-checkpoints.test.js
       - name: v225 independently signed recovery checkpoint receipts and split-view quarantine
         run: node --test tests/v225-recovery-checkpoint-publications.test.js
+      - name: v226 mTLS recovery receipt retrieval, nonce proof and source consistency
+        run: node --test tests/v226-remote-recovery-retrieval.test.js
