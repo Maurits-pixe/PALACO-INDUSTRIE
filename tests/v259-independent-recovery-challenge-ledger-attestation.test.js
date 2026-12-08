@@ -642,3 +642,13 @@ test("v274 substituted challenge head denied",t=>{const x=fixture274(t);assert.t
 test("v274 same registry path denied",t=>{const x=fixture274(t);assert.throws(()=>x.audit({challengeFile:x.input.conflictFile}),/distinct registry paths/);});
 test("v274 unrecognized authority field denied",t=>{const x=fixture274(t);assert.throws(()=>x.audit({authorization:"ALLOW"}),/invalid integration record/);});
 test("v274 historical conflict deletion prevents consolidated result",t=>{const x=fixture274(t),d=new DatabaseSync(x.input.conflictFile);try{d.exec("DELETE FROM v267_incidents");}finally{d.close();}assert.throws(()=>x.audit(),/quarantine history incomplete/);});
+
+
+const dependency275=require("../security/v275-consolidated-evidence-dependency-audit");
+test("v275 consolidated evidence reports unresolved trust conditions",t=>{const x=fixture274(t),v=dependency275.audit(x.input);assert.equal(v.authorization,"DENY");assert.equal(v.cyclicEvidenceDependencies,false);assert.equal(v.unresolvedTrustConditions.length,5);assert.equal(v.moduleDependencyGraphVerified,false);assert.equal(v.dependencyAuditDigest,dependency275.audit(x.input).dependencyAuditDigest);});
+test("v275 cyclic evidence denied before cryptographic processing",()=>{const x={};x.self=x;assert.throws(()=>dependency275.inspect(x),/cyclic evidence dependency/);});
+test("v275 shared acyclic references allowed",()=>{const x={value:1};assert.equal(dependency275.inspect({a:x,b:x}).nodes,2);});
+test("v275 accessors rejected without invocation",()=>{let called=false;const x={get value(){called=true;return 1;}};assert.throws(()=>dependency275.inspect(x),/invalid evidence descriptor/);assert.equal(called,false);});
+test("v275 hidden fields and sparse arrays denied",()=>{const x=Object.defineProperty({},"hidden",{value:1});assert.throws(()=>dependency275.inspect(x),/invalid evidence descriptor/);assert.throws(()=>dependency275.inspect(new Array(2)),/invalid evidence array/);});
+test("v275 excessive nesting denied",()=>{let x={};for(let i=0;i<34;i++)x={next:x};assert.throws(()=>dependency275.inspect(x),/graph budget exceeded/);});
+test("v275 tampered registry anchor prevents dependency report",t=>{const x=fixture274(t);assert.throws(()=>dependency275.audit({...x.input,challengeHead:"f".repeat(64)}),/terminal ledger binding mismatch/);});
