@@ -84,7 +84,7 @@ class DurableReceiptRecovery{
    verifyReceipt(oldProof,trust);
    this.db.exec("BEGIN IMMEDIATE");
    try{
-    this.db.prepare("INSERT INTO v221_quarantine VALUES(1,?,?,?,?,?)").run(
+    this.db.prepare("INSERT INTO v221_quarantine VALUES(1,?,?,?,?,?,?)").run(
      "SIGNED_RECOVERY_PACKET_SPLIT_VIEW",challenge,old.packet_json,
      JSON.stringify(reply.packet),JSON.stringify(reply.proof),reply.signature);
     this.db.exec("COMMIT");
