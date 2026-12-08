@@ -173,7 +173,7 @@ class HistoricalEpochTrust{
       fresh.head.epoch!==externalEpochPin.epoch)
     deny("concurrent epoch transition changed predecessor");
    const p=candidate.epoch,hash=sha(epochBytes(p));
-   this.db.prepare("INSERT INTO v217_epochs VALUES(?,?,?,?,?,?,?,?)")
+   this.db.prepare("INSERT INTO v217_epochs VALUES(?,?,?,?,?,?,?,?,?)")
     .run(p.epoch,candidate.handover?"HANDOVER":"BASE",
       JSON.stringify(p),JSON.stringify(epochSigs),
       candidate.handover?JSON.stringify(candidate.handover):null,
