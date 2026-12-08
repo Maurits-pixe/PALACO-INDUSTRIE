@@ -180,3 +180,49 @@ test("adapter evidence digest rejects a different verified source identity",()=>
  assert.throws(()=>require("../security/v277-static-import-evidence-binding").audit(root,f.manifest,f.sources,f.pin,reports,first.adapterEvidenceDigest),/DENY: parser report anchor mismatch/);
  assert.notEqual(run(f,empty).adapterEvidenceDigest,first.adapterEvidenceDigest);
 });
+
+function signedParserFixture(){
+ const crypto=require("node:crypto");
+ const provenance=require("../security/v278-independent-parser-provenance");
+ const f=twoModules();
+ const ast=run(f,src=>src.startsWith("require")?childImport():empty());
+ const reports=f.manifest.map(m=>({name:m.name,sourceDigest:m.sha256,imports:[...m.dependencies],dynamicImports:0,unsupportedSyntax:0}));
+ const parserBytes=Buffer.from("synthetic parser fixture; never executed");
+ const configurationBytes=Buffer.from(JSON.stringify({ecmaVersion:2024,sourceType:"script"}));
+ const keys=[crypto.generateKeyPairSync("ed25519"),crypto.generateKeyPairSync("ed25519")];
+ const pins=keys.map((k,i)=>({id:"test-witness-"+i,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"})}));
+ const witnessPin=provenance.roster(pins);
+ const record={parser:"synthetic-fixture",version:"1",parserDigest:hash(parserBytes),configurationDigest:hash(configurationBytes),manifestDigest:f.pin,reportDigest:ast.adapterEvidenceDigest,witnessPin};
+ function signRecord(){return {record:{...record},signatures:keys.map((k,i)=>({witnessId:pins[i].id,signature:crypto.sign(null,provenance.payload(record),k.privateKey).toString("base64")}))};}
+ const claim=signRecord();
+ function verifyClaim(c=claim){return provenance.audit(root,f.manifest,f.sources,f.pin,reports,ast.adapterEvidenceDigest,parserBytes,configurationBytes,hash(parserBytes),ast.requestedParserConfigurationDigest,pins,witnessPin,c);}
+ return {f,ast,record,claim,signRecord,verifyClaim};
+}
+test("two Ed25519 claims bind canonical AST evidence and requested configuration without execution proof",()=>{
+ const f=signedParserFixture(),v=f.verifyClaim();
+ assert.equal(v.reportDigest,f.ast.adapterEvidenceDigest);
+ assert.equal(v.configurationDigest,f.ast.requestedParserConfigurationDigest);
+ assert.equal(v.manifestDigest,f.ast.manifestDigest);
+ assert.equal(v.parserWitnessSignaturesChecked,2);
+ assert.equal(v.parserArtifactBytesVerified,true);
+ for(const k of ["parserProvenanceVerified","actualImportsIndependentlyParsed","externalAnchorIndependentlyAuthenticated","executionAllowed","releaseAllowed"])assert.equal(v[k],false,k);
+ assert.equal(v.authorization,"DENY");
+});
+test("even two valid signatures cannot substitute a different AST evidence digest",()=>{
+ const f=signedParserFixture();f.record.reportDigest="0".repeat(64);
+ assert.throws(()=>f.verifyClaim(f.signRecord()),/DENY: parser claim binding mismatch/);
+});
+test("even two valid signatures cannot substitute requested parser configuration",()=>{
+ const f=signedParserFixture();f.record.configurationDigest="0".repeat(64);
+ assert.throws(()=>f.verifyClaim(f.signRecord()),/DENY: parser claim binding mismatch/);
+});
+test("duplicated witness receipt cannot satisfy two-witness AST evidence binding",()=>{
+ const f=signedParserFixture();f.claim.signatures[1]={...f.claim.signatures[0]};
+ assert.throws(()=>f.verifyClaim(),/DENY: invalid parser witness signature/);
+});
+test("altered signature cannot satisfy AST evidence binding",()=>{
+ const f=signedParserFixture();
+ const sig=Buffer.from(f.claim.signatures[0].signature,"base64");sig[0]^=1;
+ f.claim.signatures[0].signature=sig.toString("base64");
+ assert.throws(()=>f.verifyClaim(),/DENY: parser witness signature mismatch/);
+});
