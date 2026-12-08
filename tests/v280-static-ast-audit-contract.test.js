@@ -196,7 +196,10 @@ function signedParserFixture(){
  function signRecord(){return {record:{...record},signatures:keys.map((k,i)=>({witnessId:pins[i].id,signature:crypto.sign(null,provenance.payload(record),k.privateKey).toString("base64")}))};}
  const claim=signRecord();
  function verifyClaim(c=claim){return provenance.audit(root,f.manifest,f.sources,f.pin,reports,ast.adapterEvidenceDigest,parserBytes,configurationBytes,hash(parserBytes),ast.requestedParserConfigurationDigest,pins,witnessPin,c);}
- return {f,ast,record,claim,signRecord,verifyClaim};
+ function verifyUnified(parse=src=>src.startsWith("require")?childImport():empty(),c=claim,config=configurationBytes,configPin=ast.requestedParserConfigurationDigest){
+  return require("../security/v280-unified-parser-evidence-gate").audit(root,f.manifest,f.sources,f.pin,parse,reports,ast.adapterEvidenceDigest,parserBytes,config,hash(parserBytes),configPin,pins,witnessPin,c);
+ }
+ return {f,ast,record,claim,signRecord,verifyClaim,verifyUnified};
 }
 test("two Ed25519 claims bind canonical AST evidence and requested configuration without execution proof",()=>{
  const f=signedParserFixture(),v=f.verifyClaim();
@@ -225,4 +228,36 @@ test("altered signature cannot satisfy AST evidence binding",()=>{
  const sig=Buffer.from(f.claim.signatures[0].signature,"base64");sig[0]^=1;
  f.claim.signatures[0].signature=sig.toString("base64");
  assert.throws(()=>f.verifyClaim(),/DENY: parser witness signature mismatch/);
+});
+
+test("unified gate binds both evidence paths to canonical convergence digest",()=>{
+ const f=signedParserFixture(),v=f.verifyUnified(),signed=f.verifyClaim();
+ const domain=require("../security/v280-unified-parser-evidence-gate").DOMAIN;
+ assert.equal(v.convergenceDigest,hash(JSON.stringify([domain,f.ast.manifestDigest,f.ast.configurationBoundReportDigest,f.ast.adapterEvidenceDigest,signed.parserClaimDigest])));
+ assert.equal(v.signedClaimsMatchAdapterReport,true);
+ assert.equal(v.parserWitnessSignaturesChecked,2);
+ assert.equal(v.parserReportsChecked,2);
+ assert.equal(v.authorization,"DENY");
+ for(const k of ["parserProvenanceVerified","actualImportsIndependentlyParsed","parserConfigurationExecutionVerified","externalAnchorIndependentlyAuthenticated","runtimeModuleIntegrityVerified","executionAllowed","releaseAllowed"])assert.equal(v[k],false,k);
+ assert.ok(Object.isFrozen(v));
+});
+test("unified gate rejects invalid signature before host adapter invocation",()=>{
+ const f=signedParserFixture();let calls=0;
+ const sig=Buffer.from(f.claim.signatures[0].signature,"base64");sig[0]^=1;
+ f.claim.signatures[0].signature=sig.toString("base64");
+ assert.throws(()=>f.verifyUnified(()=>{calls++;return empty();}),/DENY: parser witness signature mismatch/);
+ assert.equal(calls,0);
+});
+test("unified gate rejects incomplete host adapter import evidence",()=>{
+ const f=signedParserFixture();
+ assert.throws(()=>f.verifyUnified(empty),/DENY: AST import mismatch/);
+});
+test("unified gate rejects valid signatures over incompatible parser configuration",()=>{
+ const f=signedParserFixture(),config=Buffer.from(JSON.stringify({ecmaVersion:5,sourceType:"script"}));
+ f.record.configurationDigest=hash(config);
+ assert.throws(()=>f.verifyUnified(src=>src.startsWith("require")?childImport():empty(),f.signRecord(),config,hash(config)),/DENY: parser evidence convergence mismatch/);
+});
+test("unified gate produces deterministic convergence digest for repeated audit",()=>{
+ const f=signedParserFixture();
+ assert.deepEqual(f.verifyUnified(),f.verifyUnified());
 });
