@@ -7,6 +7,8 @@ const {DurableCustodyChallengeRegistry}=require("./v222-durable-custody-challeng
 const {resolvePublicIPv4,pinnedLookup,validateIndependentAnswers}=require("./v224-network-egress-guard");
 const {assertSocketPeer}=require("./v225-authenticated-socket-peer");
 const {validateResponseHeaders,createArtifactAccumulator}=require("./v226-adversarial-transport-verification");
+const {recordRejectedTransport}=require("./v228-transport-incident-reconciliation");
+const {NetworkIncidentRegistry}=require("./v227-durable-network-incident-registry");
 const HEX=/^[a-f0-9]{64}$/;
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function deny(s){throw new Error("DENY: "+s);}
@@ -56,12 +58,14 @@ function retrieve(endpoint,challenge,timeoutMs,address){
 // Endpoints and SPKI pins are trusted operator configuration, never evidence-supplied.
 // IPv4 resolution is pinned to the socket; deployment firewall remains required.
 // The caller authenticates the artifact manifest and v220 trust anchors separately.
-async function retrieveIndependentCustody(registry,issueArgs,endpoints,timeoutMs=10000){
+async function retrieveIndependentCustody(registry,issueArgs,endpoints,timeoutMs=10000,incidentContext){
  if(!(registry instanceof DurableCustodyChallengeRegistry)||!Array.isArray(issueArgs)||!Array.isArray(endpoints)||endpoints.length!==2||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>30000)deny("invalid transport configuration");
  const eps=endpoints.map(normalizeEndpoint);
  if(eps[0].custodianId===eps[1].custodianId||eps[0].hostname===eps[1].hostname||eps[0].spkiSha256===eps[1].spkiSha256)deny("non-independent endpoints");
  const pins=issueArgs[7];
  if(!Array.isArray(pins)||pins.length!==2||eps.some(e=>!pins.some(p=>p.id===e.custodianId)))deny("endpoint not bound to custody roster");
+ if(!incidentContext||!(incidentContext.registry instanceof NetworkIncidentRegistry)||typeof incidentContext.externalHead!=="string"||!HEX.test(incidentContext.externalHead)||!Number.isSafeInteger(incidentContext.externalCount)||incidentContext.externalCount<0)deny("anchored incident context required");
+ const incidentRegistry=incidentContext.registry,externalHead=incidentContext.externalHead,externalCount=incidentContext.externalCount;
  const session=registry.issue(...issueArgs);
  const start=performance.now();
  try{
@@ -81,7 +85,9 @@ async function retrieveIndependentCustody(registry,issueArgs,endpoints,timeoutMs
  // Burn issued nonce even after a transport failure. A successful prior
  // consumption cannot be reversed. Never return verification on failure.
  try{session.complete([]);}catch{}
- throw e;
+ try{recordRejectedTransport(registry,incidentRegistry,session.challenge,externalHead,externalCount);}
+ catch(recordError){throw new Error("DENY: transport failed and incident reconciliation failed",{cause:recordError});}
+ throw new Error("DENY: transport rejected; incident recorded",{cause:e});
  }
 }
 module.exports={normalizeEndpoint,certificatePin,checkCertificate,retrieveIndependentCustody};
