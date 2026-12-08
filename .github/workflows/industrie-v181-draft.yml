@@ -1,4 +1,4 @@
-name: INDUSTRIE v181-v276 DRAFT continuity
+name: INDUSTRIE v181-v277 DRAFT continuity
 on:
   pull_request:
     paths:
@@ -92,13 +92,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run v181-v276 security regression suites
+      - name: Run v181-v277 security regression suites
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
           suites=()
-          for version in $(seq 181 276); do
+          for version in $(seq 181 277); do
             matches=(tests/v"$version"-*.test.js)
             if (( ${#matches[@]} == 0 )); then
               echo "::error::Missing mandatory v${version} regression suite"
