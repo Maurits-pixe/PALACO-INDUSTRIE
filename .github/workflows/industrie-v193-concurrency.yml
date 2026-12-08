@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v222 independent signed recovery checkpoint regressions
+name: PALACO INDUSTRIE v192-v223 historical recovery witness succession regressions
 
 on:
   push:
@@ -36,6 +36,7 @@ on:
       - "security/v220-*"
       - "security/v221-*"
       - "security/v222-*"
+      - "security/v223-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -67,6 +68,7 @@ on:
       - "tests/v220-*"
       - "tests/v221-*"
       - "tests/v222-*"
+      - "tests/v223-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -158,3 +160,5 @@ jobs:
         run: node --test tests/v221-durable-receipt-recovery.test.js
       - name: v222 dual witness recovery checkpoints and historical quarantine
         run: node --test tests/v222-recovery-checkpoint-witnesses.test.js
+      - name: v223 four-witness historical recovery signer succession
+        run: node --test tests/v223-recovery-witness-succession.test.js
