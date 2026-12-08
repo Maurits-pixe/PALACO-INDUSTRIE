@@ -78,6 +78,8 @@ class EpochRecoveryCheckpoints{
   const generation=current.revision+1;
   if(generation>state.head.generation)
    deny("new witness generation required for next recovery checkpoint");
+  if(generation!==state.head.generation)
+   deny("retroactive recovery checkpoint issuance by retired generation forbidden");
   const keys=this._generation(state,generation);
   this.checkpoints._keySeparation(keys.trust,receiptTrust);
   const snapshot=this._evidence(receiptTrust,pins);
