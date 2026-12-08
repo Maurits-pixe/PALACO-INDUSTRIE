@@ -129,6 +129,8 @@ jobs:
         run: node --test tests/postgres-recovery-snapshot-custody-v14.0.test.js
       - name: Verify signed snapshot custody authority and ACL drift v14.3
         run: node --test tests/postgres-recovery-snapshot-authority-attestation-v14.3.test.js
+      - name: Verify one-way snapshot authority protocol migration v15.2
+        run: node --test tests/postgres-recovery-snapshot-authority-protocol-v15.2.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
