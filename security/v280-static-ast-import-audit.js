@@ -56,4 +56,4 @@ function audit(root,manifest,sources,manifestPin,parse){
  const configurationBoundReportDigest=hash(JSON.stringify([CONTEXT_DOMAIN,verifiedSnapshot.manifestDigest,astReportDigest,CONFIGURATION_DIGEST]));
  return Object.freeze({...verifiedSnapshot,verdict:"HOST_ADAPTER_AST_CONSISTENCY_ONLY",astReportDigest,adapterEvidenceDigest,requestedParserConfigurationDigest:CONFIGURATION_DIGEST,configurationBoundReportDigest,parserConfigurationExecutionVerified:false,astReportsChecked:rows.length,adapterReportedImportsMatch:true,actualImportsIndependentlyParsed:false,parserProvenanceVerified:false,runtimeModuleIntegrityVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
 }
-module.exports={DOMAIN,extract,audit};
+module.exports={DOMAIN,extract,audit,requestedConfigurationDigest:()=>CONFIGURATION_DIGEST};
