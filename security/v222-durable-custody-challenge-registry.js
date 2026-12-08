@@ -44,6 +44,12 @@ class DurableCustodyChallengeRegistry{
  };
  return Object.freeze({challenge,complete});
  }
+ assertConsumed(challenge){
+ const bound=binding(challenge);
+ const row=this.#db.prepare("SELECT binding,state FROM v222_challenges WHERE nonce=?").get(challenge.nonce);
+ if(!row||row.binding!==bound||row.state!=="CONSUMED")deny("challenge consumption not reconciled");
+ return bound;
+ }
  status(nonce){
  if(typeof nonce!=="string"||!/^[a-f0-9]{64}$/.test(nonce))deny("invalid nonce");
  const row=this.#db.prepare("SELECT state FROM v222_challenges WHERE nonce=?").get(nonce);
