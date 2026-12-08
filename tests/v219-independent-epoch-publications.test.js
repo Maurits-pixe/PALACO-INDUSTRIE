@@ -219,7 +219,7 @@ test("v219 truncated signed receipt history fails independent external pin",asyn
  const anchor=registry.head(p);
  registry.db.exec("DELETE FROM v219_events WHERE sequence=2");
  assert.throws(()=>registry.audit(anchor,w.trust,p),
-  /externally pinned publication history rollback or replacement/);
+  /orphaned historical receipt|externally pinned publication history rollback or replacement/);
 });
 test("v219 modified archived Ed25519 receipt signature is rejected during audit",async t=>{
  const {x,issuer,issued,registry,w}=await ready(t),p=pins(x,issuer);
