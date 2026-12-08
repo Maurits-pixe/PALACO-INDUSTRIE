@@ -125,6 +125,8 @@ jobs:
         run: node --test tests/postgres-constitutional-archive-persistence-v12.2.test.js
       - name: Verify atomic constitutional archive continuity v12.4
         run: node --test tests/postgres-constitutional-archive-atomic-v12.4.test.js
+      - name: Verify historical recovery snapshot custody v14.0
+        run: node --test tests/postgres-recovery-snapshot-custody-v14.0.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
