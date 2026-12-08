@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v221 durable signed offline recovery regressions
+name: PALACO INDUSTRIE v192-v222 independent signed recovery checkpoint regressions
 
 on:
   push:
@@ -35,6 +35,7 @@ on:
       - "security/v219-*"
       - "security/v220-*"
       - "security/v221-*"
+      - "security/v222-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -65,6 +66,7 @@ on:
       - "tests/v219-*"
       - "tests/v220-*"
       - "tests/v221-*"
+      - "tests/v222-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -154,3 +156,5 @@ jobs:
         run: node --test tests/v220-remote-epoch-retrieval.test.js
       - name: v221 signed local recovery of interrupted readback and durable conflict
         run: node --test tests/v221-durable-receipt-recovery.test.js
+      - name: v222 dual witness recovery checkpoints and historical quarantine
+        run: node --test tests/v222-recovery-checkpoint-witnesses.test.js
