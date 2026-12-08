@@ -123,3 +123,35 @@ test("snapshot byte budget rejects before parser invocation",()=>{
  assert.throws(()=>run(f,()=>{calls++;return empty();}),/DENY: AST analysis budget exceeded/);
  assert.equal(calls,0);
 });
+
+test("requested parser configuration is bound to the audit context without claiming execution proof",()=>{
+ const v=run(fixture(),empty);
+ const configDigest=hash(JSON.stringify({ecmaVersion:2024,sourceType:"script"}));
+ const astDomain=require("../security/v280-static-ast-import-audit").DOMAIN;
+ assert.equal(v.requestedParserConfigurationDigest,configDigest);
+ assert.equal(v.configurationBoundReportDigest,hash(JSON.stringify([astDomain+"/configuration-binding/1",v.manifestDigest,v.astReportDigest,configDigest])));
+ assert.equal(v.parserConfigurationExecutionVerified,false);
+ assert.equal(v.authorization,"DENY");
+});
+test("parser configuration mutation cannot affect subsequent invocation or context digest",()=>{
+ const f=twoModules();let calls=0;
+ const parse=src=>src.startsWith("require")?childImport():empty();
+ const baseline=run(f,parse);
+ const actual=run(f,(src,options)=>{
+  calls++;
+  assert.deepEqual(options,{ecmaVersion:2024,sourceType:"script"});
+  options.ecmaVersion=5;options.sourceType="module";
+  return parse(src);
+ });
+ assert.equal(calls,2);
+ assert.deepEqual(actual,baseline);
+});
+test("configuration context digest changes with verified source identity",()=>{
+ const f=fixture(),first=run(f,empty);
+ f.sources[0].source+=" ";
+ f.manifest[0].sha256=hash(f.sources[0].source);
+ f.pin=hash(JSON.stringify([DOMAIN,root,f.manifest]));
+ const second=run(f,empty);
+ assert.equal(first.requestedParserConfigurationDigest,second.requestedParserConfigurationDigest);
+ assert.notEqual(first.configurationBoundReportDigest,second.configurationBoundReportDigest);
+});
