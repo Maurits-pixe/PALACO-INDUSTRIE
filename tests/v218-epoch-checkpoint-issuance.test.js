@@ -217,9 +217,9 @@ test("v218 missing v215 signed checkpoint invalidates new checkpoint history",as
  const x=fixture(t);await x.initialize();x.append(x.prepare(x.first));
  const issuer=issuerSetup(x);issue(x,issuer,x.first);
  const pinned=issuer.head(x.checkpoints.head()),p215=x.checkpoints.head();
- issuer.db.exec("DELETE FROM v215_checkpoints");
  const v216Pin=x.succession.state().head;
  const v217Pin=x.epochs._replay(x.epochs._base(v216Pin,p215,x.status.trust)).head;
+ issuer.db.exec("DELETE FROM v215_checkpoints");
  assert.throws(()=>issuer.audit(pinned,v217Pin,v216Pin,p215,x.status.trust),
   /checkpoint bound to succession changed|externally pinned checkpoint rollback/);
 });
