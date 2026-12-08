@@ -374,3 +374,19 @@ test("split view comparison rejects forged conflicting branch",t=>{const x=fixtu
 test("signature reordering is not a split view",t=>{const x=fixture259(t),b=structuredClone(x.second);b.signatures.reverse();assert.equal(x.tip([b]),x.tip([x.second]));const v=x.compare([x.first,x.second],[x.first,b]);assert.equal(v.verdict,"PREFIX_COMPATIBLE_ONLY");assert.equal(v.incidentId,null);});
 test("split view comparison denies substituted terminal pin",t=>{const x=fixture259(t),a=[x.first,x.second];assert.throws(()=>attest259.compare(x.x.x.p,[x.x.b],x.pins,x.pin,a,a,x.tip(a),"0".repeat(64)),/checkpoint terminal mismatch/);});
 test("signed checkpoint with equal count and changed head denied",t=>{const x=fixture259(t),b=x.make({...x.second.record,sequence:3,previous:x.tip([x.second]),eventHead:"f".repeat(64)});assert.throws(()=>x.audit([x.first,x.second,b]),/checkpoint rollback or conflict/);});
+
+
+const quarantine260=require("../security/v260-challenge-ledger-split-view-quarantine");
+function fixture260(t){
+ const x=fixture259(t),p=x.x.x.p,bs=[x.x.b],pin=quarantine260.policy(p,bs,x.pins,x.pin),g=quarantine260.genesis(pin),file=path.join(path.dirname(x.x.x.file),"challenge260.sqlite"),db=new quarantine260.ChallengeLedgerQuarantineRegistry(file,pin);db.bootstrap(g);t.after(()=>db.close());
+ const left=[x.first,x.second],right=[x.first,x.make({...x.second.record,eventHead:"f".repeat(64)})];
+ function register(head=g,count=0,a=left,b=right){return db.register(p,bs,x.pins,x.pin,a,b,x.tip(a),x.tip(b),head,count);}
+ function audit(head=g,count=0){return quarantine260.audit(file,p,bs,x.pins,x.pin,pin,head,count);}
+ return {x,p,bs,pin,g,file,db,left,right,register,audit};
+}
+test("v260 signed conflict persists and is independently replayed",t=>{const x=fixture260(t),r=x.register(),v=x.audit(r.digest,1);assert.equal(r.incidentPersisted,true);assert.equal(v.incidentsChecked,1);assert.equal(v.recoveryBlocked,true);assert.equal(v.authorization,"DENY");});
+test("v260 reversed duplicate conflict rejected",t=>{const x=fixture260(t),r=x.register();assert.throws(()=>x.register(r.digest,1,x.right,x.left),/duplicate conflict/);});
+test("v260 compatible prefix rejected as incident",t=>{const x=fixture260(t);assert.throws(()=>x.register(x.g,0,[x.x.first],x.left),/no signed checkpoint conflict/);});
+test("v260 stale anchor rejected after incident",t=>{const x=fixture260(t);x.register();assert.throws(()=>x.audit(),/external quarantine head mismatch/);});
+test("v260 deleted incident detected",t=>{const x=fixture260(t),r=x.register(),d=new DatabaseSync(x.file);try{d.exec("DELETE FROM v260_incidents");}finally{d.close();}assert.throws(()=>x.audit(r.digest,1),/quarantine history incomplete/);});
+test("v260 failed insert leaves genesis intact",t=>{const x=fixture260(t),d=new DatabaseSync(x.file);try{d.exec("CREATE TRIGGER reject_incident BEFORE INSERT ON v260_incidents BEGIN SELECT RAISE(ABORT,'synthetic incident failure'); END;");}finally{d.close();}assert.throws(()=>x.register(),/synthetic incident failure/);assert.equal(x.audit().incidentsChecked,0);});
