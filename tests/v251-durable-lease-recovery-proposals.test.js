@@ -282,3 +282,9 @@ test("stale signed checkpoint rejected against current proposals",t=>{const x=fi
 test("checkpoint signer identity reuse denied",t=>{const x=fixture251(t);assert.throws(()=>proposals251.checkpointRoster([{...x.signers[0],id:x.p.pins[0].id},x.signers[1]],x.p.pins,x.runtimePins,x.p.forbidden),/identity reused/);});
 test("checkpoint signer key reuse denied",t=>{const x=fixture251(t);assert.throws(()=>proposals251.checkpointRoster([{...x.p.pins[0],id:"other"},x.signers[1]],x.p.pins,x.runtimePins,x.p.forbidden),/non-independent/);});
 test("checkpoint binds lease head",t=>{const x=fixture251(t),r=x.register();assert.throws(()=>x.audit(x.make(r.digest,1,{leaseHead:"0".repeat(64)})),/external lease head mismatch/);});
+
+
+test("reversed recovery signature order remains canonical",t=>{const x=fixture251(t),p=x.p.make();p.signatures.reverse();const r=x.register(x.g,0,p);assert.equal(x.audit(x.make(r.digest,1)).proposalsChecked,1);});
+test("duplicate checkpoint signature cannot satisfy quorum",t=>{const x=fixture251(t),r=x.register(),cp=x.make(r.digest,1);cp.signatures[1]={...cp.signatures[0]};assert.throws(()=>x.audit(cp),/invalid checkpoint signature/);});
+test("signed checkpoint with substituted proposal count denied",t=>{const x=fixture251(t),r=x.register();assert.throws(()=>x.audit(x.make(r.digest,0)),/external proposal head mismatch/);});
+test("signed checkpoint with substituted lease count denied",t=>{const x=fixture251(t),r=x.register();assert.throws(()=>x.audit(x.make(r.digest,1,{leaseCount:x.p.h.sequence-1})),/external lease head mismatch/);});
