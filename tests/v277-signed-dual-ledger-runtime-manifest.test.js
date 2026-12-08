@@ -571,3 +571,8 @@ test("signature ordering does not affect generation digest",t=>{const x=fixture2
 test("prior custody role key denied at runtime gate",t=>{const x=fixture277(t),g={...x.gate,pins:[{...x.x.args[5][0].custodians[0],id:"other"},x.pins[1]]};assert.throws(()=>x.audit(g),/non-independent recovery runtime signer/);});
 test("unsigned record extension denied",t=>{const x=fixture277(t);x.second.record.extra=true;assert.throws(()=>x.verify(),/invalid record/);});
 test("forbidden runtime key denied",t=>{const x=fixture277(t),fp=createHash("sha256").update(x.keys[0].publicKey.export({type:"spki",format:"der"})).digest("hex");assert.throws(()=>signed277.rosterDigest(x.pins,[fp]),/non-independent runtime signer/);});
+
+
+test("runtime signer diagnostic distinguishes role identity conflict",t=>{const x=fixture277(t),g={...x.gate,pins:[{...x.pins[0],id:x.x.args[6][0].id},x.pins[1]]};assert.throws(()=>x.audit(g),/ROLE_ID_CONFLICT/);});
+test("runtime signer diagnostic distinguishes role fingerprint conflict",t=>{const x=fixture277(t),g={...x.gate,pins:[{...x.x.args[6][0],id:"diagnostic-alternate"},x.pins[1]]};assert.throws(()=>x.audit(g),/ROLE_KEY_CONFLICT/);});
+test("runtime signer diagnostic distinguishes explicitly forbidden fingerprint",t=>{const x=fixture277(t),a=structuredClone(x.x.args),fp=createHash("sha256").update(x.keys[0].publicKey.export({type:"spki",format:"der"})).digest("hex");a[1].forbidden.push(fp);assert.throws(()=>x.audit(x.gate,a),/FORBIDDEN_KEY/);});
