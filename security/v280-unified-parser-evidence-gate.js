@@ -9,6 +9,8 @@ function deny(s){throw Error("DENY: "+s);}
 // Verify the signed claim first; do not evaluate the supplied parser artifact.
 function audit(root,manifest,sources,manifestPin,parse,reports,reportPin,parserBytes,configurationBytes,expectedParserDigest,expectedConfigurationDigest,pins,witnessPin,claim){
  const signed=provenance.audit(root,manifest,sources,manifestPin,reports,reportPin,parserBytes,configurationBytes,expectedParserDigest,expectedConfigurationDigest,pins,witnessPin,claim);
+ // Reject incompatible signed configuration before invoking the host adapter.
+ if(signed.configurationDigest!==ast.requestedConfigurationDigest())deny("parser evidence convergence mismatch: incompatible configuration");
  const observed=ast.audit(root,manifest,sources,manifestPin,parse);
  if(signed.manifestDigest!==observed.manifestDigest||signed.reportDigest!==observed.adapterEvidenceDigest||signed.configurationDigest!==observed.requestedParserConfigurationDigest||signed.parserReportsChecked!==observed.astReportsChecked)deny("parser evidence convergence mismatch");
  return Object.freeze({
