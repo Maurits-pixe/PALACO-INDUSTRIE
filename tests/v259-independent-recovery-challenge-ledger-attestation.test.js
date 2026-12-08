@@ -669,3 +669,19 @@ test("v276 cyclic declared dependencies denied",()=>{const x=fixture276();x.mani
 test("v276 missing declared dependency denied",()=>{const x=fixture276();x.manifest[0].dependencies=["v999-missing.js"];assert.throws(()=>x.audit(),/missing declared dependency/);});
 test("v276 unreachable module denied",()=>{const x=fixture276();x.manifest[0].dependencies=[];assert.throws(()=>x.audit(),/unreachable module declaration/);});
 test("v276 duplicate cryptographic domain denied",()=>{const x=fixture276();x.manifest[1].domain=x.manifest[0].domain;assert.throws(()=>x.audit(),/duplicate module declaration/);});
+
+
+const imports277=require("../security/v277-static-import-evidence-binding");
+function fixture277(){
+ const x=fixture276(),reports=x.manifest.map(m=>({name:m.name,sourceDigest:m.sha256,imports:[...m.dependencies],dynamicImports:0,unsupportedSyntax:0}));
+ function pin(){return createHash("sha256").update(JSON.stringify([imports277.DOMAIN,x.anchor(),reports.map(r=>({...r,imports:[...r.imports].sort()})).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)])).digest("hex");}
+ function audit(anchor=pin()){return imports277.audit(x.root,x.manifest,x.sources,x.anchor(),reports,anchor);}
+ return {x,reports,pin,audit};
+}
+test("v277 anchored parser reports match manifest without claiming parser execution",()=>{const x=fixture277(),v=x.audit();assert.equal(v.parserReportsChecked,2);assert.equal(v.reportedImportsMatchManifest,true);assert.equal(v.actualImportsIndependentlyParsed,false);assert.equal(v.parserProvenanceVerified,false);assert.equal(v.authorization,"DENY");});
+test("v277 undeclared reported import denied",()=>{const x=fixture277();x.reports[0].imports.push("v999-hidden.js");assert.throws(()=>x.audit(),/declared import mismatch/);});
+test("v277 dynamic import evidence denied",()=>{const x=fixture277();x.reports[0].dynamicImports=1;assert.throws(()=>x.audit(),/unresolved import syntax/);});
+test("v277 unsupported syntax evidence denied",()=>{const x=fixture277();x.reports[0].unsupportedSyntax=1;assert.throws(()=>x.audit(),/unresolved import syntax/);});
+test("v277 missing report denied",()=>{const x=fixture277();x.reports.pop();assert.throws(()=>x.audit(),/incomplete parser report coverage/);});
+test("v277 substituted source digest denied",()=>{const x=fixture277();x.reports[0].sourceDigest="f".repeat(64);assert.throws(()=>x.audit(),/parser report source binding mismatch/);});
+test("v277 substituted report anchor denied",()=>{const x=fixture277();assert.throws(()=>x.audit("f".repeat(64)),/parser report anchor mismatch/);});
