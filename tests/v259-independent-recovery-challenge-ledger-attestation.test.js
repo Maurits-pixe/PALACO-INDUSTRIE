@@ -608,3 +608,24 @@ test("v272 missing historical custody bundle denied",t=>{const x=fixture272(t);x
 test("v272 unused custody bundle prevents prefix callback",t=>{const x=fixture272(t);let called=false;assert.throws(()=>x.audit(undefined,undefined,()=>{called=true;}),/coverage mismatch/);assert.equal(called,false);});
 test("v272 rejected challenge contributes no verified signatures",t=>{const x=fixture272(t),s=x.x.open();assert.throws(()=>s.complete([]),/two custody responses/);const v=x.audit();assert.equal(v.counts.REJECTED,1);assert.equal(v.historicalResponseSignaturesChecked,0);});
 test("v272 historical response replay across challenge nonces denied",t=>{const x=fixture272(t),a=x.x.open(),b=x.x.open();a.complete(x.x.responses(a));b.complete(x.x.responses(b));let first;x.rewrite(r=>{if(r.state==="VERIFIED"){if(first===undefined)first=r.evidence;else r.evidence=first;}});assert.throws(()=>x.audit(),/historical response signature mismatch/);});
+
+
+const attest273=require("../security/v273-independent-historical-conflict-challenge-attestation");
+function fixture273(t){
+ const x=fixture271(t),s=x.open();s.complete(x.responses(s));
+ const keys=["ledger273-a","ledger273-b"].map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const pins=keys.map(k=>({id:k.id,publicKeyPem:k.publicKey.export({type:"spki",format:"pem"}).toString()})),p=x.bundle.p,bs=[x.bundle],pin=attest273.roster(p,bs,pins),h=x.db.head();
+ function make(record){return {record,signatures:keys.map(k=>({witnessId:k.id,signature:sign(null,attest273.payload(record),k.privateKey).toString("base64")}))};}
+ const first=make({sequence:1,previous:attest273.genesis(x.policy,pin),policy:x.policy,witnessPin:pin,eventCount:0,eventHead:registry271.genesis(x.policy)});
+ const second=make({...first.record,sequence:2,previous:attest273.checkpointDigest(first),eventCount:h.count,eventHead:h.digest});
+ function tip(c){return attest273.checkpointDigest(c[c.length-1]);}
+ function audit(c=[first,second],end=tip(c)){return attest273.auditAttested(x.file,p,x.policy,h.digest,h.count,bs,pins,pin,c,end);}
+ function compare(a,b){return attest273.compare(p,bs,pins,pin,a,b,tip(a),tip(b));}
+ return {x,p,bs,pins,pin,first,second,make,audit,compare,tip};
+}
+test("v273 independent witnesses verify historical conflict challenge checkpoints",t=>{const x=fixture273(t),v=x.audit();assert.equal(v.checkpointsChecked,2);assert.equal(v.witnessSignaturesChecked,4);assert.equal(v.historicalPrefixesReverified,true);assert.equal(v.historicalResponseSignaturesChecked,2);assert.equal(v.authorization,"DENY");});
+test("v273 forged witness signature denied",t=>{const x=fixture273(t);x.second.signatures[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>x.audit(),/witness signature mismatch/);});
+test("v273 signed conflict identification independent of branch order",t=>{const x=fixture273(t),a=[x.first,x.second],b=[x.first,x.make({...x.second.record,eventHead:"f".repeat(64)})];const v=x.compare(a,b);assert.equal(v.verdict,"CHALLENGE_LEDGER_SPLIT_VIEW");assert.equal(v.incidentId,x.compare(b,a).incidentId);});
+test("v273 nested historical witness key reuse denied",t=>{const x=fixture273(t),old=x.bs[0].bundles[0].witnesses[0];assert.throws(()=>attest273.roster(x.p,x.bs,[{...old,id:"alternate-witness"},x.pins[1]]),/non-independent/);});
+test("v273 stale checkpoint terminal denied",t=>{const x=fixture273(t);assert.throws(()=>x.audit(undefined,x.tip([x.first])),/checkpoint terminal mismatch/);});
+test("v273 false historical prefix denied despite valid signatures",t=>{const x=fixture273(t),a=x.make({...x.first.record,eventCount:1,eventHead:"f".repeat(64)}),b=x.make({...x.second.record,previous:x.tip([a])});assert.throws(()=>x.audit([a,b]),/historical ledger prefix mismatch/);});
