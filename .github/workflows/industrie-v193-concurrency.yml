@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v223 historical recovery witness succession regressions
+name: PALACO INDUSTRIE v192-v224 epoch-aware signed recovery checkpoint regressions
 
 on:
   push:
@@ -37,6 +37,7 @@ on:
       - "security/v221-*"
       - "security/v222-*"
       - "security/v223-*"
+      - "security/v224-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -69,6 +70,7 @@ on:
       - "tests/v221-*"
       - "tests/v222-*"
       - "tests/v223-*"
+      - "tests/v224-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -162,3 +164,5 @@ jobs:
         run: node --test tests/v222-recovery-checkpoint-witnesses.test.js
       - name: v223 four-witness historical recovery signer succession
         run: node --test tests/v223-recovery-witness-succession.test.js
+      - name: v224 epoch-aware recovery checkpoints with historical signer enforcement
+        run: node --test tests/v224-epoch-recovery-checkpoints.test.js
