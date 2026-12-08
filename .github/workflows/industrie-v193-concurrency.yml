@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v230 epoch-aware reconciliation checkpoint regressions
+name: PALACO INDUSTRIE v192-v231 independent reconciliation publication receipt regressions
 
 on:
   push:
@@ -44,6 +44,7 @@ on:
       - "security/v228-*"
       - "security/v229-*"
       - "security/v230-*"
+      - "security/v231-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -83,6 +84,7 @@ on:
       - "tests/v228-*"
       - "tests/v229-*"
       - "tests/v230-*"
+      - "tests/v231-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -190,3 +192,5 @@ jobs:
         run: node --test tests/v229-reconciliation-witness-succession.test.js
       - name: v230 epoch-aware reconciliation checkpoints and historical signer enforcement
         run: node --test tests/v230-epoch-reconciliation-checkpoints.test.js
+      - name: v231 signed reconciliation checkpoint receipts and split-view quarantine
+        run: node --test tests/v231-reconciliation-checkpoint-publications.test.js
