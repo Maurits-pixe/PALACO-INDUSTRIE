@@ -1,4 +1,4 @@
-name: PALACO INDUSTRIE v192-v218 epoch-aware incident checkpoint issuance regressions
+name: PALACO INDUSTRIE v192-v219 independent epoch publication receipt regressions
 
 on:
   push:
@@ -32,6 +32,7 @@ on:
       - "security/v216-*"
       - "security/v217-*"
       - "security/v218-*"
+      - "security/v219-*"
       - "tests/v192-*"
       - "tests/v193-*"
       - "tests/v194-*"
@@ -59,6 +60,7 @@ on:
       - "tests/v216-*"
       - "tests/v217-*"
       - "tests/v218-*"
+      - "tests/v219-*"
       - "tests/fixtures/v193-*"
       - "tests/fixtures/v201-*"
       - "tests/fixtures/v203-*"
@@ -142,3 +144,5 @@ jobs:
         run: node --test tests/v217-historical-epoch-trust.test.js
       - name: v218 epoch-aware new signed incident checkpoint issuance regressions
         run: node --test tests/v218-epoch-checkpoint-issuance.test.js
+      - name: v219 signed independent epoch publication receipts and quarantine
+        run: node --test tests/v219-independent-epoch-publications.test.js
