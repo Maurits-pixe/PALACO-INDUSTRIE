@@ -323,3 +323,7 @@ test("quarantine attestation digest is invariant to signature order",t=>{const x
 test("attestor cannot reuse recovery reviewer key under another identity",t=>{const x=fixture254(t);assert.throws(()=>attest254.roster(x.x.p,[{...x.x.p.reviewers[0],id:"other-attestor"},x.pins[1]]),/non-independent/);});
 test("valid signatures cannot substitute historical policy",t=>{const x=fixture254(t),b=x.make({...x.second.record,policy:"0".repeat(64)});assert.throws(()=>x.audit([x.first,b]),/checkpoint continuity mismatch/);});
 test("valid signatures cannot substitute attestor roster",t=>{const x=fixture254(t),b=x.make({...x.second.record,attestorPin:"0".repeat(64)});assert.throws(()=>x.audit([x.first,b]),/checkpoint continuity mismatch/);});
+
+
+test("quarantine attestation rejects empty checkpoint chain",t=>{const x=fixture254(t);assert.throws(()=>attest254.verifyChain(x.x.p,x.pins,x.pin,[],attest254.checkpointDigest(x.second)),/invalid checkpoint chain/);});
+test("attestation rejects a substituted external attestor anchor",t=>{const x=fixture254(t);assert.throws(()=>attest254.verifyChain(x.x.p,x.pins,"0".repeat(64),[x.first,x.second],attest254.checkpointDigest(x.second)),/attestor anchor mismatch/);});
