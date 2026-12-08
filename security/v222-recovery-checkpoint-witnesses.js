@@ -126,6 +126,8 @@ class IndependentRecoveryCheckpoints{
  candidate(externalPrevious,checkpointTrust,receiptTrust,pins){
   this._keySeparation(checkpointTrust,receiptTrust);
   const snapshot=this._snapshot(receiptTrust,pins),prior=this.head();
+  if(snapshot.r.sequence===0&&snapshot.quarantine===NO_QUARANTINE)
+   deny("no recovered signed evidence to checkpoint");
   if(!obj(externalPrevious)||externalPrevious.revision!==prior.revision||
      externalPrevious.hash!==prior.hash)
    deny("independently pinned recovery checkpoint predecessor mismatch");
