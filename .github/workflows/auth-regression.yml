@@ -145,6 +145,8 @@ jobs:
         run: node --test tests/postgres-attestation-history-protocol-v19.6.test.js
       - name: Verify durable constitutional historical evidence custody v20.6
         run: node --test tests/postgres-attestation-history-evidence-custody-v20.6.test.js
+      - name: Verify signed constitutional evidence custody privilege drift v20.9
+        run: node --test tests/postgres-attestation-history-evidence-privilege-v20.9.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
