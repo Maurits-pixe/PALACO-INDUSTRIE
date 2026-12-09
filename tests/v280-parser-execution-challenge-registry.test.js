@@ -297,3 +297,78 @@ test("two processes issuing from one checkpoint have exactly one committed issua
  assert.equal(winner.previous,before.checkpointDigest);assert.equal(winner.next,after.checkpointDigest);
  assert.deepEqual(await Promise.all([x.exit,y.exit]),[[0,null],[0,null]]);
 });
+
+test("persistent policy activation binds current checkpoint and preserves denial",t=>{
+ const f=fixture(t),before=checkpoint(f),v=f.registry.activateAnchoredPolicy(before.checkpointDigest);
+ assert.equal(v.persistentAnchoredWriterRequired,true);assert.equal(v.activationCheckpointDigest,before.checkpointDigest);
+ assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
+ assert.ok(Object.isFrozen(v));assert.deepEqual(checkpoint(f),before);
+});
+test("persistent policy rejects stale activation without changing writer mode",t=>{
+ const f=fixture(t),before=checkpoint(f);f.issue();
+ assert.throws(()=>f.registry.activateAnchoredPolicy(before.checkpointDigest),/DENY: transaction checkpoint anchor mismatch/);
+ assert.doesNotThrow(()=>f.issue());
+});
+test("persistent policy rejects malformed activation anchor",t=>{
+ const f=fixture(t);assert.throws(()=>f.registry.activateAnchoredPolicy("INVALID"),/DENY: invalid challenge registry digest/);
+ assert.doesNotThrow(()=>f.issue());
+});
+test("activation blocks unanchored issuance and consumption on previously opened handles",t=>{
+ const f=fixture(t),r=f.issue(),old=f.connect(),before=checkpoint(f);
+ f.registry.activateAnchoredPolicy(before.checkpointDigest);
+ for(const h of [old,f.registry]){
+  assert.throws(()=>h.issue(f.context,f.pin),/DENY: persistent anchored writer required/);
+  assert.throws(()=>h.consume(r,f.pem,f.sign(r)),/DENY: persistent anchored writer required/);
+ }
+ assert.deepEqual(checkpoint(f),before);
+ assert.equal(anchored(f,r,before.checkpointDigest,old).transactionCheckpointBindingVerified,true);
+});
+test("policy survives close and reopen and still permits anchored issuance",t=>{
+ const f=fixture(t),before=checkpoint(f);f.registry.activateAnchoredPolicy(before.checkpointDigest);f.registry.close();
+ const h=f.connect();assert.throws(()=>h.issue(f.context,f.pin),/DENY: persistent anchored writer required/);
+ const a=h.issueAnchored(f.context,f.pin,before.checkpointDigest,300000);
+ assert.equal(a.nextCheckpointDigest,checkpoint(f).checkpointDigest);
+ assert.throws(()=>h.consume(a.expected,f.pem,f.sign(a.expected)),/DENY: persistent anchored writer required/);
+ assert.equal(anchored(f,a.expected,a.nextCheckpointDigest,h).transactionCheckpointBindingVerified,true);
+});
+test("second persistent policy activation rejected",t=>{
+ const f=fixture(t),pin=checkpoint(f).checkpointDigest;f.registry.activateAnchoredPolicy(pin);
+ assert.throws(()=>f.connect().activateAnchoredPolicy(pin),/DENY: persistent writer policy already active/);
+});
+for(const sql of ["UPDATE parser_execution_writer_policy_v280 SET activation_checkpoint=? WHERE id=1","DELETE FROM parser_execution_writer_policy_v280 WHERE activation_checkpoint=?"]){
+ test("ordinary policy "+sql.split(" ")[0]+" rejected by trigger",t=>{
+  const f=fixture(t),pin=checkpoint(f).checkpointDigest;f.registry.activateAnchoredPolicy(pin);
+  assert.throws(()=>f.edit(sql,pin),/DENY: immutable writer policy/);
+  assert.throws(()=>f.issue(),/DENY: persistent anchored writer required/);
+ });
+}
+test("two processes activating persistent policy have one winner",{timeout:30000},async t=>{
+ const f=fixture(t),pin=checkpoint(f).checkpointDigest;
+ const code=`
+ const d=JSON.parse(process.env.PALACO_TEST_INPUT),r=require(d.module).open(d.file);
+ process.once("message",()=>{let result;try{const v=r.activateAnchoredPolicy(d.pin);result={ok:true,pin:v.activationCheckpointDigest};}
+ catch(e){result={ok:false,error:e.message};}r.close();process.send(result,()=>process.disconnect());});
+ process.send({ready:true});
+ `;
+ const data={module:registryModule,file:f.file,pin},x=worker(t,code,data),y=worker(t,code,data);
+ assert.deepEqual(await Promise.all([x.message(),y.message()]),[{ready:true},{ready:true}]);
+ const pending=Promise.all([x.message(),y.message()]);x.child.send("activate");y.child.send("activate");const results=await pending;
+ assert.equal(results.filter(v=>v.ok).length,1);assert.equal(results.find(v=>v.ok).pin,pin);
+ assert.match(results.find(v=>!v.ok).error,/DENY: persistent writer policy already active/);
+ assert.deepEqual(await Promise.all([x.exit,y.exit]),[[0,null],[0,null]]);
+ assert.throws(()=>f.issue(),/DENY: persistent anchored writer required/);
+});
+test("preactivation process observes persistent policy on next write",{timeout:30000},async t=>{
+ const f=fixture(t),pin=checkpoint(f).checkpointDigest;
+ const code=`
+ const d=JSON.parse(process.env.PALACO_TEST_INPUT),r=require(d.module).open(d.file);
+ process.once("message",()=>{let result;try{r.issue(d.context,d.witnessPin);result={ok:true};}
+ catch(e){result={ok:false,error:e.message};}r.close();process.send(result,()=>process.disconnect());});
+ process.send({ready:true});
+ `;
+ const w=worker(t,code,{module:registryModule,file:f.file,context:f.context,witnessPin:f.pin});
+ assert.deepEqual(await w.message(),{ready:true});f.registry.activateAnchoredPolicy(pin);
+ const pending=w.message();w.child.send("issue");const result=await pending;
+ assert.equal(result.ok,false);assert.match(result.error,/DENY: persistent anchored writer required/);
+ assert.deepEqual(await w.exit,[0,null]);assert.equal(checkpoint(f).checkpointDigest,pin);
+});
