@@ -632,3 +632,43 @@ test("v277 descriptor evidence preserves canonical digest under report reorderin
  assert.deepEqual(x.check(),baseline);assert.equal(baseline.reportDigest,x.pin);
  assert.equal(baseline.authorization,"DENY");assert.equal(baseline.executionAllowed,false);assert.equal(baseline.releaseAllowed,false);
 });
+
+test("v276 verified sources are detached frozen and retain verified input order",()=>{
+ const {f,snapshot}=handoffFixture();f.sources.reverse();const v=snapshot(),before=JSON.stringify(v.sources);
+ assert.ok(Object.isFrozen(v.sources));assert.equal(v.sources[0].name,"v901-child.js");
+ for(const s of v.sources){assert.ok(Object.isFrozen(s));assert.equal(hash(s.source),v.manifest.find(m=>m.name===s.name).sha256);}
+ f.sources[0].source="changed";f.sources.pop();assert.equal(JSON.stringify(v.sources),before);
+ assert.throws(()=>v.sources[0].source="replacement",TypeError);
+});
+test("v280 direct handoff avoids ordinary reads of original inventory",()=>{
+ const f=twoModules(),parse=src=>src.startsWith("require")?childImport():empty(),baseline=run(f,parse);let reads=0;
+ const wrap=x=>new Proxy(x,{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+ f.manifest=wrap(f.manifest.map(m=>wrap({...m,dependencies:wrap(m.dependencies)})));
+ f.sources=wrap(f.sources.map(wrap));
+ assert.deepEqual(run(f,parse),baseline);assert.equal(reads,0);
+});
+test("v280 direct handoff ignores caller inventory map methods",()=>{
+ const f=twoModules(),parse=src=>src.startsWith("require")?childImport():empty(),baseline=run(f,parse);let calls=0;
+ f.manifest.map=f.sources.map=()=>{calls++;throw Error("unexpected inventory map");};
+ assert.deepEqual(run(f,parse),baseline);assert.equal(calls,0);
+});
+test("v280 direct handoff captures each source field descriptor once",()=>{
+ const f=twoModules(),parse=src=>src.startsWith("require")?childImport():empty(),baseline=run(f,parse);let reads=0;
+ f.sources=f.sources.map(s=>new Proxy(s,{getOwnPropertyDescriptor(target,key){if(key==="source")reads++;return Reflect.getOwnPropertyDescriptor(target,key);}}));
+ assert.deepEqual(run(f,parse),baseline);assert.equal(reads,2);
+});
+test("v280 direct handoff retains captured auditSnapshot verifier",()=>{
+ const f=twoModules(),parse=src=>src.startsWith("require")?childImport():empty(),baseline=run(f,parse);
+ const gate=require("../security/v276-constitutional-source-integrity-gate"),original=gate.auditSnapshot;let calls=0,parses=0;
+ try{gate.auditSnapshot=()=>{calls++;throw Error("unexpected replacement");};
+ assert.deepEqual(run(f,parse),baseline);f.sources[0].source+=" ";
+ assert.throws(()=>run(f,()=>{parses++;return empty();}),/DENY: source digest mismatch/);
+ assert.equal(calls,0);assert.equal(parses,0);
+ }finally{gate.auditSnapshot=original;}
+});
+test("v280 direct handoff rejects source accessor before parser invocation",()=>{
+ const f=twoModules(),original=f.sources[0].source;let reads=0,parses=0;
+ Object.defineProperty(f.sources[0],"source",{enumerable:true,get(){reads++;return original;}});
+ assert.throws(()=>run(f,()=>{parses++;return empty();}),/DENY: invalid manifest record/);
+ assert.equal(reads,0);assert.equal(parses,0);
+});
