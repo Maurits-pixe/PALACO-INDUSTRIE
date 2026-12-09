@@ -527,3 +527,60 @@ test("v276 descriptor snapshot preserves canonical manifest digest and deny auth
  assert.equal(v.manifestDigest,f.pin);assert.equal(v.modulesChecked,2);
  assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
 });
+
+function handoffFixture(){
+ const f=twoModules(),source=require("../security/v276-constitutional-source-integrity-gate"),evidence=require("../security/v277-static-import-evidence-binding");
+ const reports=f.manifest.map(m=>({name:m.name,sourceDigest:m.sha256,imports:[...m.dependencies],dynamicImports:0,unsupportedSyntax:0}));
+ const pin=hash(JSON.stringify([evidence.DOMAIN,f.pin,[...reports].sort((a,b)=>a.name<b.name?-1:1)]));
+ const snapshot=()=>source.auditSnapshot(root,f.manifest,f.sources,f.pin);
+ const check=()=>evidence.audit(root,f.manifest,f.sources,f.pin,reports,pin);
+ return {f,source,evidence,reports,pin,snapshot,check};
+}
+test("v276 handoff preserves legacy report contract and canonical digest",()=>{
+ const {f,source,snapshot}=handoffFixture(),v=snapshot();
+ assert.deepEqual(v.report,source.audit(root,f.manifest,f.sources,f.pin));
+ assert.equal(hash(JSON.stringify([source.DOMAIN,root,v.manifest])),f.pin);
+ assert.deepEqual(v.manifest.map(m=>m.name),[root,"v901-child.js"]);
+});
+test("v276 verified manifest handoff is detached and deeply frozen",()=>{
+ const {f,snapshot}=handoffFixture(),v=snapshot(),before=JSON.stringify(v);
+ assert.ok(Object.isFrozen(v));assert.ok(Object.isFrozen(v.report));assert.ok(Object.isFrozen(v.manifest));
+ for(const m of v.manifest){assert.ok(Object.isFrozen(m));assert.ok(Object.isFrozen(m.dependencies));}
+ assert.throws(()=>v.manifest[0].dependencies.push("v999-other.js"),TypeError);
+ f.manifest[0].dependencies.length=0;f.manifest[0].sha256="0".repeat(64);f.sources[0].source="changed";
+ assert.equal(JSON.stringify(v),before);
+});
+test("v277 handoff never reads original manifest through ordinary property access",()=>{
+ const {f,check}=handoffFixture(),baseline=check();let reads=0;
+ const wrap=x=>new Proxy(x,{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+ f.manifest=wrap(f.manifest.map(m=>wrap({...m,dependencies:wrap(m.dependencies)})));
+ assert.deepEqual(check(),baseline);assert.equal(reads,0);
+});
+test("v277 handoff ignores caller supplied manifest map",()=>{
+ const {f,check}=handoffFixture(),baseline=check();let calls=0;
+ f.manifest.map=()=>{calls++;throw Error("unexpected manifest reread");};
+ assert.deepEqual(check(),baseline);assert.equal(calls,0);
+});
+test("v277 handoff retains captured auditSnapshot reference",()=>{
+ const {f,source,check}=handoffFixture(),baseline=check(),original=source.auditSnapshot;let calls=0;
+ try{
+  source.auditSnapshot=()=>{calls++;throw Error("replacement snapshot verifier");};
+  assert.deepEqual(check(),baseline);
+  f.sources[0].source+=" ";assert.throws(check,/DENY: source digest mismatch/);
+  assert.equal(calls,0);
+ }finally{source.auditSnapshot=original;}
+});
+test("v277 handoff rejects report dependency substitution despite caller manifest map",()=>{
+ const {f,reports,evidence,check}=handoffFixture();let calls=0;
+ reports[0].imports=[];
+ const alternate=f.manifest.map(m=>({...m,dependencies:[]}));
+ f.manifest.map=fn=>{calls++;return alternate.map(fn);};
+ const forgedPin=hash(JSON.stringify([evidence.DOMAIN,f.pin,[...reports].sort((a,b)=>a.name<b.name?-1:1)]));
+ assert.throws(()=>evidence.audit(root,f.manifest,f.sources,f.pin,reports,forgedPin),/DENY: declared import mismatch/);
+ assert.equal(calls,0);
+});
+test("v277 handoff preserves historical report digest and denies authorization",()=>{
+ const {f,pin,check}=handoffFixture(),v=check();
+ assert.equal(v.manifestDigest,f.pin);assert.equal(v.reportDigest,pin);assert.equal(v.parserReportsChecked,2);
+ assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
+});
