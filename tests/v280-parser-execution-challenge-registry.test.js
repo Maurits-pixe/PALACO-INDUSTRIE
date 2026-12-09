@@ -436,8 +436,7 @@ test("schema guard detects changed trigger after persistent activation",t=>{
 test("unexpected index remains denied after reopening registry",t=>{
  const f=fixture(t),before=checkpoint(f);
  f.edit("CREATE INDEX unexpected_reopen_idx ON parser_execution_challenges_v280(expires_ms)");
- f.registry.close();const h=f.connect();
- assert.throws(()=>h.issueAnchored(f.context,f.pin,before.checkpointDigest),/DENY: protected writer schema mismatch/);
+ f.registry.close();assert.throws(()=>f.connect(),/DENY: protected writer schema mismatch/);
  assert.deepEqual(checkpoint(f),before);
 });
 test("unrelated application table does not invalidate protected schema",t=>{
@@ -445,4 +444,36 @@ test("unrelated application table does not invalidate protected schema",t=>{
  f.edit("CREATE TABLE unrelated_application_data(id INTEGER PRIMARY KEY)");
  assert.deepEqual(checkpoint(f),before);
  assert.equal(f.registry.issueAnchored(f.context,f.pin,before.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
+
+for(const name of ["parser_execution_writer_policy_no_update_v280","parser_execution_writer_policy_no_delete_v280"]){
+ test("reopen refuses missing trigger without silently repairing "+name,t=>{
+  const f=fixture(t),before=checkpoint(f);f.edit("DROP TRIGGER "+name);f.registry.close();
+  assert.throws(()=>open(f.file),/DENY: protected writer schema mismatch/);
+  assert.throws(()=>openStrict(f.file),/DENY: protected writer schema mismatch/);
+  const db=new DatabaseSync(f.file,{readOnly:true});try{assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name=?").get(name).n,0);}finally{db.close();}
+  assert.deepEqual(checkpoint(f),before);
+ });
+}
+test("reopen refuses missing policy table instead of recreating inactive policy",t=>{
+ const f=fixture(t);f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);
+ f.edit("DROP TABLE parser_execution_writer_policy_v280");f.registry.close();
+ assert.throws(()=>open(f.file),/DENY: protected writer schema mismatch/);
+ const db=new DatabaseSync(f.file,{readOnly:true});try{assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='parser_execution_writer_policy_v280'").get().n,0);}finally{db.close();}
+});
+test("reopen refuses missing challenge table instead of recreating empty registry",t=>{
+ const f=fixture(t);f.issue();f.edit("DROP TABLE parser_execution_challenges_v280");f.registry.close();
+ assert.throws(()=>open(f.file),/DENY: protected writer schema mismatch/);
+ const db=new DatabaseSync(f.file,{readOnly:true});try{assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='parser_execution_challenges_v280'").get().n,0);}finally{db.close();}
+});
+test("fresh bootstrap coexists with unrelated application schema",t=>{
+ const f=fixture(t),file=path.join(path.dirname(f.file),"fresh.sqlite"),db=new DatabaseSync(file);
+ try{db.exec("CREATE TABLE unrelated_data(id INTEGER PRIMARY KEY)");}finally{db.close();}
+ const h=open(file);try{const pin=inspectCheckpoint(file).checkpointDigest;assert.equal(h.issueAnchored(f.context,f.pin,pin).transactionCheckpointBindingVerified,true);}finally{h.close();}
+});
+test("complete protected schema reopens with active policy intact",t=>{
+ const f=fixture(t),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);f.registry.close();
+ const h=f.connect();assert.equal(checkpoint(f).checkpointDigest,v.nextCheckpointDigest);
+ assert.throws(()=>h.issue(f.context,f.pin),/DENY: persistent anchored writer required/);
+ assert.equal(h.issueAnchored(f.context,f.pin,v.nextCheckpointDigest).transactionCheckpointBindingVerified,true);
 });
