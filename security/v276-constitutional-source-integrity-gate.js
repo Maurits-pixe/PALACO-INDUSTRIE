@@ -19,7 +19,7 @@ function snapshotArray(x,min,max,error){
  return Object.freeze(copy);
 }
 // Explicit dependency declarations, not a JavaScript parser or runtime loader.
-function audit(root,manifest,sources,expectedManifestDigest){
+function auditSnapshot(root,manifest,sources,expectedManifestDigest){
  name(root);
  const manifestRows=snapshotArray(manifest,1,256,"invalid module inventory");
  const sourceRows=snapshotArray(sources,manifestRows.length,manifestRows.length,"invalid module inventory");
@@ -31,7 +31,7 @@ function audit(root,manifest,sources,expectedManifestDigest){
  const deps=snapshotArray(m.dependencies,0,64,"invalid or duplicate module declaration").map(name);if(new Set(deps).size!==deps.length)deny("duplicate dependency");
  domains.add(m.domain);map.set(m.name,{name:m.name,sha256:m.sha256,dependencies:deps.sort(),domain:m.domain});
  }
- const canonical=[...map.values()].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+ const canonical=Object.freeze([...map.values()].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0).map(m=>Object.freeze({...m,dependencies:Object.freeze(m.dependencies)})));
  const manifestDigest=hash(JSON.stringify([DOMAIN,root,canonical]));
  if(manifestDigest!==expectedManifestDigest)deny("manifest anchor mismatch");
  const seen=new Set();
@@ -45,6 +45,8 @@ function audit(root,manifest,sources,expectedManifestDigest){
  const active=new Set(),done=new Set();
  function visit(n){if(active.has(n))deny("cyclic module declaration");if(done.has(n))return;const m=map.get(n);if(!m)deny("missing declared dependency");active.add(n);for(const d of m.dependencies)visit(d);active.delete(n);done.add(n);}
  visit(root);if(done.size!==map.size)deny("unreachable module declaration");
- return Object.freeze({verdict:"ANCHORED_DECLARED_SOURCE_GRAPH_ONLY",manifestDigest,modulesChecked:done.size,sourceBytesChecked:bytes,declaredGraphAcyclic:true,actualImportsIndependentlyParsed:false,runtimeModuleIntegrityVerified:false,externalAnchorIndependentlyAuthenticated:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ const report=Object.freeze({verdict:"ANCHORED_DECLARED_SOURCE_GRAPH_ONLY",manifestDigest,modulesChecked:done.size,sourceBytesChecked:bytes,declaredGraphAcyclic:true,actualImportsIndependentlyParsed:false,runtimeModuleIntegrityVerified:false,externalAnchorIndependentlyAuthenticated:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ return Object.freeze({report,manifest:canonical});
 }
-module.exports={DOMAIN,audit};
+function audit(root,manifest,sources,expectedManifestDigest){return auditSnapshot(root,manifest,sources,expectedManifestDigest).report;}
+module.exports={DOMAIN,audit,auditSnapshot};
