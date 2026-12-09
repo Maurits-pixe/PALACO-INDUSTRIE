@@ -14,6 +14,13 @@ function inspect(path){
  const db=new DatabaseSync(path,{readOnly:true});
  try{
  db.exec("PRAGMA busy_timeout=5000; PRAGMA query_only=ON; BEGIN;");
+ const result=inspectTransaction(db);
+ db.exec("COMMIT");
+ return result;
+ }finally{db.close();}
+}
+// Internal trusted connection: caller owns the transaction and its locking policy.
+function inspectTransaction(db){
  const rows=db.prepare("SELECT challenge,expected,witness_pin,issued_ms,expires_ms,consumed_ms,attestation_digest FROM parser_execution_challenges_v280 ORDER BY challenge COLLATE BINARY LIMIT 100001").iterate();
  let digest=hash(JSON.stringify([DOMAIN,"GENESIS"])),count=0,consumed=0,previous="";
  for(const r of rows){
@@ -33,13 +40,11 @@ function inspect(path){
   digest=hash(JSON.stringify([DOMAIN,"ROW",digest,challenge,hash(bytes),pin,issued,expires,receipt]));
  }
  const checkpointDigest=hash(JSON.stringify([DOMAIN,"CHECKPOINT",digest,count,consumed]));
- db.exec("COMMIT");
  return Object.freeze({checkpointDigest,rowsChecked:count,consumedChallenges:consumed});
- }finally{db.close();}
 }
 function audit(path,expectedDigest){
  const pin=hex(expectedDigest),v=inspect(path);
  if(v.checkpointDigest!==pin)deny("challenge checkpoint anchor mismatch");
  return Object.freeze({...v,verdict:"ANCHORED_LOCAL_CHALLENGE_STATE_ONLY",exactCheckpointMatch:true,externalAnchorIndependentlyAuthenticated:false,databaseRollbackProtectionVerified:false,parserExecutionIndependentlyVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
 }
-module.exports={DOMAIN,inspect,audit};
+module.exports={DOMAIN,inspect,audit,inspectTransaction};
