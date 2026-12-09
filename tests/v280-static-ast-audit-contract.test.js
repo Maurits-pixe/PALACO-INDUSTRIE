@@ -195,11 +195,11 @@ function signedParserFixture(){
  const record={parser:"synthetic-fixture",version:"1",parserDigest:hash(parserBytes),configurationDigest:hash(configurationBytes),manifestDigest:f.pin,reportDigest:ast.adapterEvidenceDigest,witnessPin};
  function signRecord(){return {record:{...record},signatures:keys.map((k,i)=>({witnessId:pins[i].id,signature:crypto.sign(null,provenance.payload(record),k.privateKey).toString("base64")}))};}
  const claim=signRecord();
- function verifyClaim(c=claim){return provenance.audit(root,f.manifest,f.sources,f.pin,reports,ast.adapterEvidenceDigest,parserBytes,configurationBytes,hash(parserBytes),ast.requestedParserConfigurationDigest,pins,witnessPin,c);}
+ function verifyClaim(c=claim,witnesses=pins){return provenance.audit(root,f.manifest,f.sources,f.pin,reports,ast.adapterEvidenceDigest,parserBytes,configurationBytes,hash(parserBytes),ast.requestedParserConfigurationDigest,witnesses,witnessPin,c);}
  function verifyUnified(parse=src=>src.startsWith("require")?childImport():empty(),c=claim,config=configurationBytes,configPin=ast.requestedParserConfigurationDigest){
   return require("../security/v280-unified-parser-evidence-gate").audit(root,f.manifest,f.sources,f.pin,parse,reports,ast.adapterEvidenceDigest,parserBytes,config,hash(parserBytes),configPin,pins,witnessPin,c);
  }
- return {f,ast,record,claim,signRecord,verifyClaim,verifyUnified};
+ return {f,ast,record,claim,signRecord,verifyClaim,verifyUnified,pins};
 }
 test("two Ed25519 claims bind canonical AST evidence and requested configuration without execution proof",()=>{
  const f=signedParserFixture(),v=f.verifyClaim();
@@ -359,4 +359,27 @@ test("transitive AST evidence domain retains captured identity",()=>{
   mod.DOMAIN="synthetic-alternate-domain";
   assert.deepEqual(run(f,parse),baseline);
  }finally{mod.DOMAIN=original;}
+});
+
+test("witness roster digest remains independent of witness ordering",()=>{
+ const f=signedParserFixture(),provenance=require("../security/v278-independent-parser-provenance");
+ assert.equal(provenance.roster(f.pins),f.record.witnessPin);
+ assert.equal(provenance.roster([...f.pins].reverse()),f.record.witnessPin);
+ assert.deepEqual(f.verifyClaim(f.claim,[...f.pins].reverse()),f.verifyClaim());
+});
+test("witness verification never invokes caller supplied second-pass map",()=>{
+ const f=signedParserFixture(),baseline=f.verifyClaim(),pins=[...f.pins];let calls=0;
+ pins.map=()=>{calls++;throw Error("unexpected second witness read");};
+ assert.deepEqual(f.verifyClaim(f.claim,pins),baseline);
+ assert.equal(calls,0);
+});
+test("witness verification does not accept substituted keys from a second-pass map",()=>{
+ const f=signedParserFixture(),crypto=require("node:crypto"),provenance=require("../security/v278-independent-parser-provenance");
+ const keys=f.pins.map(()=>crypto.generateKeyPairSync("ed25519"));
+ const alternate=f.pins.map((p,i)=>({id:p.id,publicKeyPem:keys[i].publicKey.export({type:"spki",format:"pem"})}));
+ const claim={record:{...f.record},signatures:alternate.map((p,i)=>({witnessId:p.id,signature:crypto.sign(null,provenance.payload(f.record),keys[i].privateKey).toString("base64")}))};
+ const pins=[...f.pins];let calls=0;
+ pins.map=fn=>{calls++;return alternate.map(fn);};
+ assert.throws(()=>f.verifyClaim(claim,pins),/DENY: parser witness signature mismatch/);
+ assert.equal(calls,0);
 });
