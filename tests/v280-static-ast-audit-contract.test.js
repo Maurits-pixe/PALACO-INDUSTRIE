@@ -584,3 +584,51 @@ test("v277 handoff preserves historical report digest and denies authorization",
  assert.equal(v.manifestDigest,f.pin);assert.equal(v.reportDigest,pin);assert.equal(v.parserReportsChecked,2);
  assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
 });
+
+for(const kind of ["reports","imports"]){
+ const collection=x=>kind==="reports"?x.reports:x.reports[0].imports;
+ const error=kind==="reports"?/DENY: incomplete parser report coverage/:/DENY: invalid import report/;
+ test("v277 "+kind+" rejects accessor positions without invoking getter",()=>{
+  const x=handoffFixture(),a=collection(x),original=a[0];let reads=0;
+  Object.defineProperty(a,"0",{enumerable:true,get(){reads++;return original;}});
+  assert.throws(x.check,error);assert.equal(reads,0);
+ });
+ test("v277 "+kind+" rejects inherited positions",()=>{
+  const x=handoffFixture(),a=collection(x),original=a[0];let reads=0;
+  delete a[0];const proto=Object.create(Array.prototype);
+  Object.defineProperty(proto,"0",{enumerable:true,get(){reads++;return original;}});
+  Object.setPrototypeOf(a,proto);assert.throws(x.check,error);assert.equal(reads,0);
+ });
+ test("v277 "+kind+" rejects nonenumerable positions",()=>{
+  const x=handoffFixture();Object.defineProperty(collection(x),"0",{enumerable:false});assert.throws(x.check,error);
+ });
+ test("v277 "+kind+" ignores caller supplied iterator",()=>{
+  const x=handoffFixture(),baseline=x.check();let calls=0;
+  collection(x)[Symbol.iterator]=function*(){calls++;throw Error("unexpected iterator");};
+  assert.deepEqual(x.check(),baseline);assert.equal(calls,0);
+ });
+ test("v277 "+kind+" snapshots descriptors without ordinary reads",()=>{
+  const x=handoffFixture(),baseline=x.check();let reads=0;
+  const wrapped=new Proxy(collection(x),{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+  if(kind==="imports")x.reports[0].imports=wrapped;
+  const result=kind==="reports"?x.evidence.audit(root,x.f.manifest,x.f.sources,x.f.pin,wrapped,x.pin):x.check();
+  assert.deepEqual(result,baseline);assert.equal(reads,0);
+ });
+}
+for(const field of ["name","sourceDigest","imports","dynamicImports","unsupportedSyntax"]){
+ test("v277 rejects "+field+" accessor without executing getter",()=>{
+  const x=handoffFixture(),r=x.reports[0],original=r[field];let reads=0;
+  Object.defineProperty(r,field,{enumerable:true,get(){reads++;return original;}});
+  assert.throws(x.check,/DENY: invalid parser evidence record/);assert.equal(reads,0);
+ });
+}
+test("v277 evidence record snapshots avoid ordinary property reads",()=>{
+ const x=handoffFixture(),baseline=x.check();let reads=0;
+ x.reports[0]=new Proxy(x.reports[0],{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+ assert.deepEqual(x.check(),baseline);assert.equal(reads,0);
+});
+test("v277 descriptor evidence preserves canonical digest under report reordering",()=>{
+ const x=handoffFixture(),baseline=x.check();x.reports.reverse();
+ assert.deepEqual(x.check(),baseline);assert.equal(baseline.reportDigest,x.pin);
+ assert.equal(baseline.authorization,"DENY");assert.equal(baseline.executionAllowed,false);assert.equal(baseline.releaseAllowed,false);
+});
