@@ -672,3 +672,50 @@ test("v280 direct handoff rejects source accessor before parser invocation",()=>
  assert.throws(()=>run(f,()=>{parses++;return empty();}),/DENY: invalid manifest record/);
  assert.equal(reads,0);assert.equal(parses,0);
 });
+
+test("unified snapshot captures original source descriptors once across both verification branches",()=>{
+ const x=signedParserFixture(),baseline=x.verifyUnified();let reads=0;
+ x.f.sources=x.f.sources.map(s=>new Proxy(s,{getOwnPropertyDescriptor(target,key){if(key==="source")reads++;return Reflect.getOwnPropertyDescriptor(target,key);}}));
+ assert.deepEqual(x.verifyUnified(),baseline);assert.equal(reads,2);
+});
+test("unified snapshot never performs ordinary reads on original inventory",()=>{
+ const x=signedParserFixture(),baseline=x.verifyUnified();let reads=0;
+ const wrap=v=>new Proxy(v,{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+ x.f.manifest=wrap(x.f.manifest.map(m=>wrap({...m,dependencies:wrap(m.dependencies)})));
+ x.f.sources=wrap(x.f.sources.map(wrap));
+ assert.deepEqual(x.verifyUnified(),baseline);assert.equal(reads,0);
+});
+test("unified snapshot cannot be replaced by a later source descriptor value",()=>{
+ const x=signedParserFixture(),baseline=x.verifyUnified();let reads=0;
+ x.f.sources[0]=new Proxy(x.f.sources[0],{getOwnPropertyDescriptor(target,key){
+  const d=Reflect.getOwnPropertyDescriptor(target,key);
+  if(key==="source"&&++reads>1)return {...d,value:"substituted source"};
+  return d;
+ }});
+ assert.deepEqual(x.verifyUnified(),baseline);assert.equal(reads,1);
+});
+test("unified snapshot isolates original inventory from signed claim descriptor side effects",()=>{
+ const x=signedParserFixture(),baseline=x.verifyUnified(),original=x.claim.record;let reads=0;
+ const claim={...x.claim,record:new Proxy(original,{getOwnPropertyDescriptor(target,key){
+  if(key==="parser"){reads++;x.f.sources[1].source="changed";x.f.manifest[0].dependencies.length=0;}
+  return Reflect.getOwnPropertyDescriptor(target,key);
+ }})};
+ assert.deepEqual(x.verifyUnified(undefined,claim),baseline);assert.ok(reads>0);
+});
+test("unified snapshot rejects original source tampering before parser execution",()=>{
+ const x=signedParserFixture();let calls=0;x.f.sources[0].source+=" ";
+ assert.throws(()=>x.verifyUnified(()=>{calls++;return empty();}),/DENY: source digest mismatch/);assert.equal(calls,0);
+});
+test("unified snapshot rejects accessor source before parser execution without invoking getter",()=>{
+ const x=signedParserFixture(),original=x.f.sources[0].source;let reads=0,calls=0;
+ Object.defineProperty(x.f.sources[0],"source",{enumerable:true,get(){reads++;return original;}});
+ assert.throws(()=>x.verifyUnified(()=>{calls++;return empty();}),/DENY: invalid manifest record/);
+ assert.equal(reads,0);assert.equal(calls,0);
+});
+test("unified snapshot retains captured v276 verifier and historical convergence digest",()=>{
+ const x=signedParserFixture(),baseline=x.verifyUnified(),source=require("../security/v276-constitutional-source-integrity-gate"),original=source.auditSnapshot;let calls=0;
+ try{source.auditSnapshot=()=>{calls++;throw Error("unexpected replacement");};
+ assert.deepEqual(x.verifyUnified(),baseline);assert.equal(calls,0);
+ assert.equal(baseline.authorization,"DENY");assert.equal(baseline.executionAllowed,false);assert.equal(baseline.releaseAllowed,false);
+ }finally{source.auditSnapshot=original;}
+});
