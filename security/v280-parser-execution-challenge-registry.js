@@ -1,6 +1,7 @@
 "use strict";
 const {DatabaseSync}=require("node:sqlite");
 const {randomBytes}=require("node:crypto");
+const {statSync}=require("node:fs");
 const {audit:verifyClaim}=require("./v280-parser-execution-attestation");
 const {inspectTransaction}=require("./v280-parser-execution-challenge-checkpoint");
 const DOMAIN="PALACO-INDUSTRIE/v280/parser-execution-challenge-registry/1";
@@ -16,8 +17,9 @@ function snapshot(x,fields){
 }
 // Host-controlled local database path, clock and witness pin are trust prerequisites.
 // Database rollback, deletion and replacement are outside this local replay boundary.
-function openInternal(path,strict){
+function openInternal(path,strict,reopenPin=null){
  if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent challenge database required");
+ if(reopenPin!==null){let st;try{st=statSync(path);}catch{deny("existing anchored registry required");}if(!st.isFile())deny("existing anchored registry required");}
  const db=new DatabaseSync(path);
  try{
  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
@@ -33,8 +35,9 @@ function openInternal(path,strict){
  db.exec("BEGIN IMMEDIATE");
  try{
   const existing=db.prepare("SELECT name FROM main.sqlite_schema WHERE tbl_name IN ('parser_execution_challenges_v280','parser_execution_writer_policy_v280') OR name IN ('parser_execution_challenges_v280','parser_execution_writer_policy_v280','parser_execution_writer_policy_no_update_v280','parser_execution_writer_policy_no_delete_v280') LIMIT 1").get();
-  if(!existing){for(const sql of expectedSchema)db.exec(sql);}
+  if(!existing){if(reopenPin!==null)deny("existing anchored schema required");for(const sql of expectedSchema)db.exec(sql);}
   verifySchema();
+  if(reopenPin!==null){const state=inspectTransaction(db);if(state.checkpointDigest!==reopenPin)deny("reopen checkpoint anchor mismatch");if(state.persistentAnchoredWriterRequired!==true)deny("active persistent writer policy required");}
   db.exec("COMMIT");
  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  const policy=db.prepare("SELECT activation_checkpoint FROM parser_execution_writer_policy_v280 WHERE id=1");
@@ -113,4 +116,7 @@ function openInternal(path,strict){
 // Strict mode is scoped to this handle, not a database-wide access-control boundary.
 function open(path){return openInternal(path,false);}
 function openStrict(path){return openInternal(path,true);}
-module.exports={DOMAIN,open,openStrict};
+// Recovery entry point: trusted host retains current active-policy checkpoint externally.
+// This does not independently authenticate the pin or protect the host-controlled path.
+function reopenAnchored(path,expectedCheckpointDigest){return openInternal(path,true,hex(expectedCheckpointDigest));}
+module.exports={DOMAIN,open,openStrict,reopenAnchored};
