@@ -99,3 +99,72 @@ test("challenge record accessor rejected without invocation",t=>{
  assert.throws(()=>f.registry.consume(copy,f.pem,sig),/DENY: invalid challenge registry record/);
  assert.equal(reads,0);assert.equal(f.consume(r).localChallengeConsumptionVerified,true);
 });
+
+const {spawn}=require("node:child_process");
+const {once}=require("node:events");
+const registryModule=require.resolve("../security/v280-parser-execution-challenge-registry");
+function worker(t,code,data){
+ const child=spawn(process.execPath,["-e",code],{stdio:["ignore","ignore","pipe","ipc"],env:{...process.env,PALACO_TEST_INPUT:JSON.stringify(data)}});
+ let stderr="";child.stderr.on("data",b=>{stderr+=b;});
+ const exit=once(child,"exit");
+ // Register rejection handler immediately, even if a startup message fails.
+ exit.catch(()=>{});
+ t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill("SIGKILL");await exit.catch(()=>{});});
+ function message(){
+  return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>finish(new Error("worker message timeout: "+stderr)),10000);
+   const onMessage=m=>finish(null,m),onExit=(c,s)=>finish(new Error("worker exited before message: "+c+"/"+s+" "+stderr)),onError=e=>finish(e);
+   function finish(e,m){clearTimeout(timer);child.off("message",onMessage);child.off("exit",onExit);child.off("error",onError);if(e)reject(e);else resolve(m);}
+   child.once("message",onMessage);child.once("exit",onExit);child.once("error",onError);
+   if(child.exitCode!==null||child.signalCode!==null)onExit(child.exitCode,child.signalCode);
+  });
+ }
+ return {child,exit,message};
+}
+const consumeWorkerCode=`
+const d=JSON.parse(process.env.PALACO_TEST_INPUT);
+const r=require(d.module).open(d.file);
+process.once("message",()=>{
+ let result;
+ try{const v=r.consume(d.record,d.pem,d.signature);result={ok:true,digest:v.attestationDigest,authorization:v.authorization};}
+ catch(e){result={ok:false,error:e.message};}
+ r.close();process.send(result,()=>process.disconnect());
+});
+process.send({ready:true});
+`;
+function workerInput(f,r){return {module:registryModule,file:f.file,record:r,pem:f.pem,signature:f.sign(r)};}
+test("separate processes race on one issued challenge with exactly one committed winner",{timeout:30000},async t=>{
+ const f=fixture(t),r=f.issue(),data=workerInput(f,r);
+ const a=worker(t,consumeWorkerCode,data),b=worker(t,consumeWorkerCode,data);
+ assert.deepEqual(await Promise.all([a.message(),b.message()]),[{ready:true},{ready:true}]);
+ const results=Promise.all([a.message(),b.message()]);a.child.send("consume");b.child.send("consume");
+ const values=await results;
+ assert.equal(values.filter(v=>v.ok).length,1);
+ assert.equal(values.find(v=>v.ok).authorization,"DENY");
+ assert.match(values.find(v=>!v.ok).error,/DENY: execution challenge already consumed/);
+ assert.deepEqual(await Promise.all([a.exit,b.exit]),[[0,null],[0,null]]);
+ assert.throws(()=>f.consume(r),/DENY: execution challenge already consumed/);
+});
+test("abrupt process death rolls back uncommitted challenge consumption",{timeout:30000},async t=>{
+ const f=fixture(t),r=f.issue();
+ const w=worker(t,`
+ const d=JSON.parse(process.env.PALACO_TEST_INPUT),db=new(require("node:sqlite").DatabaseSync)(d.file);
+ db.exec("BEGIN IMMEDIATE");
+ const result=db.prepare("UPDATE parser_execution_challenges_v280 SET consumed_ms=?,attestation_digest=? WHERE challenge=?").run(Date.now(),"0".repeat(64),d.record.challenge);
+ process.send({changes:result.changes});process.on("message",()=>{});
+ `,workerInput(f,r));
+ assert.deepEqual(await w.message(),{changes:1});w.child.kill("SIGKILL");
+ const [,signal]=await w.exit;assert.equal(signal,"SIGKILL");
+ f.registry.close();assert.equal(f.consume(r,f.connect()).localChallengeConsumptionVerified,true);
+});
+test("abrupt process death after committed consumption preserves replay denial",{timeout:30000},async t=>{
+ const f=fixture(t),r=f.issue();
+ const w=worker(t,`
+ const d=JSON.parse(process.env.PALACO_TEST_INPUT),r=require(d.module).open(d.file);
+ const v=r.consume(d.record,d.pem,d.signature);
+ process.send({committed:v.localChallengeConsumptionVerified});process.on("message",()=>{});
+ `,workerInput(f,r));
+ assert.deepEqual(await w.message(),{committed:true});w.child.kill("SIGKILL");
+ const [,signal]=await w.exit;assert.equal(signal,"SIGKILL");
+ f.registry.close();assert.throws(()=>f.consume(r,f.connect()),/DENY: execution challenge already consumed/);
+});
