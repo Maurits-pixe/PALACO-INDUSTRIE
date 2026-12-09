@@ -9,7 +9,7 @@ function exact(x,fields){if(!x||Object.getPrototypeOf(x)!==Object.prototype||Ref
 function verifiedRoster(pins){
  if(!Array.isArray(pins)||pins.length!==2)deny("two parser witnesses required");
  const ids=new Set(),keys=new Set(),rows=[],verificationKeys=new Map();
- for(let i=0;i<2;i++){const p=pins[i];exact(p,["id","publicKeyPem"]);if(typeof p.id!=="string"||!/^[A-Za-z0-9._-]{1,64}$/.test(p.id)||ids.has(p.id)||typeof p.publicKeyPem!=="string"||p.publicKeyPem.length>4096)deny("invalid witness identity");
+ for(let i=0;i<2;i++){const p=snapshotRecord(pins[i],["id","publicKeyPem"]);if(typeof p.id!=="string"||!/^[A-Za-z0-9._-]{1,64}$/.test(p.id)||ids.has(p.id)||typeof p.publicKeyPem!=="string"||p.publicKeyPem.length>4096)deny("invalid witness identity");
  const k=createPublicKey(p.publicKeyPem);if(k.asymmetricKeyType!=="ed25519")deny("invalid witness key type");const fp=hash(k.export({type:"spki",format:"der"}));if(keys.has(fp))deny("duplicate witness key");keys.add(fp);ids.add(p.id);rows.push([p.id,fp]);verificationKeys.set(p.id,k);}
  return {digest:hash(JSON.stringify([DOMAIN,"ROSTER",rows.sort((a,b)=>a[0]<b[0]?-1:1)])),verificationKeys};
 }
