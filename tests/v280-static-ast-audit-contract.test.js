@@ -313,3 +313,50 @@ test("unified gate retains captured configuration verifier after export replacem
   assert.equal(replacements,0);assert.equal(calls,0);
  }finally{mod.requestedConfigurationDigest=original;}
 });
+
+test("transitive AST source verifier retains captured reference",()=>{
+ const f=fixture(),baseline=run(f,empty);
+ const mod=require("../security/v276-constitutional-source-integrity-gate");
+ const original=mod.audit;let replacements=0,calls=0;
+ try{
+  mod.audit=()=>{replacements++;throw Error("replacement source verifier");};
+  assert.deepEqual(run(f,empty),baseline);
+  f.sources[0].source+=" ";
+  assert.throws(()=>run(f,()=>{calls++;return empty();}),/DENY: source digest mismatch/);
+  assert.equal(replacements,0);assert.equal(calls,0);
+ }finally{mod.audit=original;}
+});
+test("transitive evidence source verifier retains captured reference",()=>{
+ const f=signedParserFixture(),baseline=f.verifyClaim();
+ const mod=require("../security/v276-constitutional-source-integrity-gate");
+ const original=mod.audit;let replacements=0;
+ try{
+  mod.audit=()=>{replacements++;throw Error("replacement source verifier");};
+  assert.deepEqual(f.verifyClaim(),baseline);
+  f.f.sources[0].source+=" ";
+  assert.throws(()=>f.verifyClaim(),/DENY: source digest mismatch/);
+  assert.equal(replacements,0);
+ }finally{mod.audit=original;}
+});
+test("transitive provenance evidence verifier retains captured reference",()=>{
+ const f=signedParserFixture(),baseline=f.verifyClaim();
+ const mod=require("../security/v277-static-import-evidence-binding");
+ const original=mod.audit;let replacements=0;
+ try{
+  mod.audit=()=>{replacements++;throw Error("replacement evidence verifier");};
+  assert.deepEqual(f.verifyClaim(),baseline);
+  f.f.sources[0].source+=" ";
+  assert.throws(()=>f.verifyClaim(),/DENY: source digest mismatch/);
+  assert.equal(replacements,0);
+ }finally{mod.audit=original;}
+});
+test("transitive AST evidence domain retains captured identity",()=>{
+ const f=twoModules(),parse=src=>src.startsWith("require")?childImport():empty();
+ const baseline=run(f,parse);
+ const mod=require("../security/v277-static-import-evidence-binding");
+ const original=mod.DOMAIN;
+ try{
+  mod.DOMAIN="synthetic-alternate-domain";
+  assert.deepEqual(run(f,parse),baseline);
+ }finally{mod.DOMAIN=original;}
+});
