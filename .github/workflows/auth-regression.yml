@@ -151,6 +151,8 @@ jobs:
         run: node --test tests/postgres-constitutional-privilege-protocol-v21.8.test.js
       - name: Verify constitutional privilege evidence snapshot custody v22.8
         run: node --test tests/postgres-constitutional-privilege-evidence-custody-v22.8.test.js
+      - name: Verify signed constitutional custody privilege assurance v23.1
+        run: node --test tests/postgres-constitutional-privilege-evidence-attestation-v23.1.test.js
       - name: Verify isolated incident archive reader and writer permissions
         run: node --test tests/postgres-incident-archive-privileges.test.js
       - name: Verify signed external checkpoint against PostgreSQL rollback
