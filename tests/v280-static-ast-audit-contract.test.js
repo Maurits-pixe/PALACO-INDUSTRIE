@@ -416,3 +416,28 @@ test("signed claim payload preserves canonical historical byte encoding",()=>{
  assert.deepEqual(p.payload(r),expected);
  assert.equal(f.verifyClaim().parserClaimDigest,hash(expected));
 });
+
+test("witness identity snapshot avoids later property reads",()=>{
+ const f=signedParserFixture(),baseline=f.verifyClaim();let reads=0;
+ const pins=f.pins.map(p=>new Proxy(p,{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}}));
+ assert.deepEqual(f.verifyClaim(f.claim,pins),baseline);
+ assert.equal(reads,0);
+});
+test("witness identity accessor is denied without executing getter",()=>{
+ const f=signedParserFixture(),pins=f.pins.map(p=>({...p}));let reads=0;
+ Object.defineProperty(pins[0],"id",{enumerable:true,get(){reads++;return f.pins[0].id;}});
+ assert.throws(()=>f.verifyClaim(f.claim,pins),/DENY: invalid provenance record/);
+ assert.equal(reads,0);
+});
+test("witness public key accessor is denied without executing getter",()=>{
+ const f=signedParserFixture(),pins=f.pins.map(p=>({...p}));let reads=0;
+ Object.defineProperty(pins[0],"publicKeyPem",{enumerable:true,get(){reads++;return f.pins[0].publicKeyPem;}});
+ assert.throws(()=>f.verifyClaim(f.claim,pins),/DENY: invalid provenance record/);
+ assert.equal(reads,0);
+});
+test("witness descriptor snapshot preserves historical roster digest encoding",()=>{
+ const f=signedParserFixture(),crypto=require("node:crypto"),p=require("../security/v278-independent-parser-provenance");
+ const rows=f.pins.map(w=>[w.id,hash(crypto.createPublicKey(w.publicKeyPem).export({type:"spki",format:"der"}))]).sort((a,b)=>a[0]<b[0]?-1:1);
+ assert.equal(p.roster(f.pins),hash(JSON.stringify([p.DOMAIN,"ROSTER",rows])));
+ assert.equal(p.roster(f.pins),f.record.witnessPin);
+});
