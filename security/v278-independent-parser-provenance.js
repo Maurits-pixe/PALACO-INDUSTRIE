@@ -1,6 +1,6 @@
 "use strict";
 const {createHash,createPublicKey,verify}=require("node:crypto");
-const evidence=require("./v277-static-import-evidence-binding");
+const {audit: auditEvidence}=require("./v277-static-import-evidence-binding");
 const DOMAIN="PALACO-INDUSTRIE/v278/parser-provenance/1";
 function deny(s){throw Error("DENY: "+s);}
 function hash(s){return createHash("sha256").update(s).digest("hex");}
@@ -24,7 +24,7 @@ function audit(root,manifest,sources,manifestPin,reports,reportPin,parserBytes,c
  const pd=hash(Buffer.from(parserBytes)),cd=hash(Buffer.from(configurationBytes));
  if(pd!==hex(expectedParserDigest)||cd!==hex(expectedConfigurationDigest))deny("parser artifact anchor mismatch");
  if(roster(pins)!==hex(witnessPin))deny("parser witness anchor mismatch");
- const v=evidence.audit(root,manifest,sources,manifestPin,reports,reportPin);
+ const v=auditEvidence(root,manifest,sources,manifestPin,reports,reportPin);
  exact(claim,["record","signatures"]);const r=claim.record,b=payload(r);
  if(r.parserDigest!==pd||r.configurationDigest!==cd||r.manifestDigest!==v.manifestDigest||r.reportDigest!==v.reportDigest||r.witnessPin!==witnessPin)deny("parser claim binding mismatch");
  if(!Array.isArray(claim.signatures)||claim.signatures.length!==2)deny("two parser signatures required");
