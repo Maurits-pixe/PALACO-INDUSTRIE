@@ -1,0 +1,57 @@
+"use strict";
+const {DatabaseSync}=require("node:sqlite");
+const {randomBytes}=require("node:crypto");
+const {audit:verifyClaim}=require("./v280-parser-execution-attestation");
+const DOMAIN="PALACO-INDUSTRIE/v280/parser-execution-challenge-registry/1";
+const FIELDS=Object.freeze(["parserDigest","configurationDigest","manifestDigest","adapterEvidenceDigest","convergenceDigest","environmentDigest"]);
+const now=Date.now.bind(Date);
+function deny(s){throw Error("DENY: "+s);}
+function hex(x){if(typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x))deny("invalid challenge registry digest");return x;}
+function snapshot(x,fields){
+ if(!x||Object.getPrototypeOf(x)!==Object.prototype||Reflect.ownKeys(x).length!==fields.length)deny("invalid challenge registry record");
+ const out={};
+ for(const k of fields){const d=Object.getOwnPropertyDescriptor(x,k);if(!d||!d.enumerable||!("value" in d))deny("invalid challenge registry record");out[k]=hex(d.value);}
+ return Object.freeze(out);
+}
+// Host-controlled local database path, clock and witness pin are trust prerequisites.
+// Database rollback, deletion and replacement are outside this local replay boundary.
+function open(path){
+ if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent challenge database required");
+ const db=new DatabaseSync(path);
+ try{
+ db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+ db.exec("CREATE TABLE IF NOT EXISTS parser_execution_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, witness_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, attestation_digest TEXT, CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(attestation_digest IS NULL))) STRICT");
+ const insert=db.prepare("INSERT INTO parser_execution_challenges_v280(challenge,expected,witness_pin,issued_ms,expires_ms) VALUES(?,?,?,?,?)");
+ const select=db.prepare("SELECT expected,witness_pin,issued_ms,expires_ms,consumed_ms FROM parser_execution_challenges_v280 WHERE challenge=?");
+ const consumeRow=db.prepare("UPDATE parser_execution_challenges_v280 SET consumed_ms=?,attestation_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
+ let closed=false;
+ function active(){if(closed)deny("challenge registry closed");}
+ function issue(context,witnessPin,ttlMs=60000){
+  active();const c=snapshot(context,FIELDS),pin=hex(witnessPin);
+  if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid challenge lifetime");
+  const issued=now(),challenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,challenge});
+  insert.run(challenge,JSON.stringify(expected),pin,issued,issued+ttlMs);
+  return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs});
+ }
+ function consume(record,publicKeyPem,signature){
+  active();const r=snapshot(record,[...FIELDS,"challenge"]);
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   const row=select.get(r.challenge),start=now();
+   if(!row)deny("unknown execution challenge");
+   if(row.consumed_ms!==null)deny("execution challenge already consumed");
+   if(start<row.issued_ms||start>=row.expires_ms)deny("execution challenge outside validity window");
+   const expected=snapshot(JSON.parse(row.expected),[...FIELDS,"challenge"]);
+   if(expected.challenge!==r.challenge)deny("challenge registry binding mismatch");
+   const result=verifyClaim(expected,r,publicKeyPem,row.witness_pin,signature),end=now();
+   if(end<start||end>=row.expires_ms)deny("execution challenge outside validity window");
+   if(consumeRow.run(end,result.attestationDigest,r.challenge,end,end).changes!==1)deny("execution challenge consumption conflict");
+   db.exec("COMMIT");
+   return Object.freeze({...result,verdict:"LOCALLY_CONSUMED_SIGNED_EXECUTION_CLAIM_ONLY",localChallengeConsumptionVerified:true,localChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
+ }
+ function close(){if(!closed){db.close();closed=true;}}
+ return Object.freeze({issue,consume,close});
+ }catch(e){db.close();throw e;}
+}
+module.exports={DOMAIN,open};
