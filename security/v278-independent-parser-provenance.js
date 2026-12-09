@@ -6,13 +6,14 @@ function deny(s){throw Error("DENY: "+s);}
 function hash(s){return createHash("sha256").update(s).digest("hex");}
 function hex(x){if(typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x))deny("invalid provenance digest");return x;}
 function exact(x,fields){if(!x||Object.getPrototypeOf(x)!==Object.prototype||Reflect.ownKeys(x).length!==fields.length||fields.some(k=>{const d=Object.getOwnPropertyDescriptor(x,k);return !d||!d.enumerable||!("value" in d);}))deny("invalid provenance record");}
-function roster(pins){
+function verifiedRoster(pins){
  if(!Array.isArray(pins)||pins.length!==2)deny("two parser witnesses required");
- const ids=new Set(),keys=new Set(),rows=[];
- for(const p of pins){exact(p,["id","publicKeyPem"]);if(typeof p.id!=="string"||!/^[A-Za-z0-9._-]{1,64}$/.test(p.id)||ids.has(p.id)||typeof p.publicKeyPem!=="string"||p.publicKeyPem.length>4096)deny("invalid witness identity");
- const k=createPublicKey(p.publicKeyPem);if(k.asymmetricKeyType!=="ed25519")deny("invalid witness key type");const fp=hash(k.export({type:"spki",format:"der"}));if(keys.has(fp))deny("duplicate witness key");keys.add(fp);ids.add(p.id);rows.push([p.id,fp]);}
- return hash(JSON.stringify([DOMAIN,"ROSTER",rows.sort((a,b)=>a[0]<b[0]?-1:1)]));
+ const ids=new Set(),keys=new Set(),rows=[],verificationKeys=new Map();
+ for(let i=0;i<2;i++){const p=pins[i];exact(p,["id","publicKeyPem"]);if(typeof p.id!=="string"||!/^[A-Za-z0-9._-]{1,64}$/.test(p.id)||ids.has(p.id)||typeof p.publicKeyPem!=="string"||p.publicKeyPem.length>4096)deny("invalid witness identity");
+ const k=createPublicKey(p.publicKeyPem);if(k.asymmetricKeyType!=="ed25519")deny("invalid witness key type");const fp=hash(k.export({type:"spki",format:"der"}));if(keys.has(fp))deny("duplicate witness key");keys.add(fp);ids.add(p.id);rows.push([p.id,fp]);verificationKeys.set(p.id,k);}
+ return {digest:hash(JSON.stringify([DOMAIN,"ROSTER",rows.sort((a,b)=>a[0]<b[0]?-1:1)])),verificationKeys};
 }
+function roster(pins){return verifiedRoster(pins).digest;}
 function payload(r){
  exact(r,["parser","version","parserDigest","configurationDigest","manifestDigest","reportDigest","witnessPin"]);
  if(typeof r.parser!=="string"||!/^[A-Za-z0-9._-]{1,80}$/.test(r.parser)||typeof r.version!=="string"||!/^[A-Za-z0-9.+-]{1,80}$/.test(r.version))deny("invalid parser identity");
@@ -23,12 +24,13 @@ function audit(root,manifest,sources,manifestPin,reports,reportPin,parserBytes,c
  if(!Buffer.isBuffer(parserBytes)||parserBytes.length<1||parserBytes.length>16000000||!Buffer.isBuffer(configurationBytes)||configurationBytes.length<1||configurationBytes.length>1000000)deny("invalid parser artifact budget");
  const pd=hash(Buffer.from(parserBytes)),cd=hash(Buffer.from(configurationBytes));
  if(pd!==hex(expectedParserDigest)||cd!==hex(expectedConfigurationDigest))deny("parser artifact anchor mismatch");
- if(roster(pins)!==hex(witnessPin))deny("parser witness anchor mismatch");
+ const verifiedWitnesses=verifiedRoster(pins);
+ if(verifiedWitnesses.digest!==hex(witnessPin))deny("parser witness anchor mismatch");
  const v=auditEvidence(root,manifest,sources,manifestPin,reports,reportPin);
  exact(claim,["record","signatures"]);const r=claim.record,b=payload(r);
  if(r.parserDigest!==pd||r.configurationDigest!==cd||r.manifestDigest!==v.manifestDigest||r.reportDigest!==v.reportDigest||r.witnessPin!==witnessPin)deny("parser claim binding mismatch");
  if(!Array.isArray(claim.signatures)||claim.signatures.length!==2)deny("two parser signatures required");
- const keys=new Map(pins.map(p=>[p.id,createPublicKey(p.publicKeyPem)])),seen=new Set();
+ const keys=verifiedWitnesses.verificationKeys,seen=new Set();
  for(const s of claim.signatures){exact(s,["witnessId","signature"]);if(!keys.has(s.witnessId)||seen.has(s.witnessId)||typeof s.signature!=="string"||!/^[A-Za-z0-9+/]{86}==$/.test(s.signature))deny("invalid parser witness signature");
  const sig=Buffer.from(s.signature,"base64");if(sig.length!==64||sig.toString("base64")!==s.signature||!verify(null,b,keys.get(s.witnessId),sig))deny("parser witness signature mismatch");seen.add(s.witnessId);}
  return Object.freeze({...v,verdict:"SIGNED_PARSER_PROVENANCE_CLAIMS_ONLY",parserDigest:pd,configurationDigest:cd,parserClaimDigest:hash(b),parserWitnessSignaturesChecked:2,parserArtifactBytesVerified:true,parserProvenanceVerified:false,actualImportsIndependentlyParsed:false,externalAnchorIndependentlyAuthenticated:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
