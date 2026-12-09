@@ -383,3 +383,36 @@ test("witness verification does not accept substituted keys from a second-pass m
  assert.throws(()=>f.verifyClaim(claim,pins),/DENY: parser witness signature mismatch/);
  assert.equal(calls,0);
 });
+
+test("signed claim snapshot uses descriptor values rather than later property reads",()=>{
+ const f=signedParserFixture(),baseline=f.verifyClaim();
+ let reads=0;
+ const record=new Proxy(f.claim.record,{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+ assert.deepEqual(f.verifyClaim({...f.claim,record}),baseline);
+ assert.equal(reads,0);
+});
+test("signed claim rejects accessor fields without executing getters",()=>{
+ const f=signedParserFixture(),record={...f.claim.record};let reads=0;
+ Object.defineProperty(record,"reportDigest",{enumerable:true,get(){reads++;return f.record.reportDigest;}});
+ assert.throws(()=>f.verifyClaim({...f.claim,record}),/DENY: invalid provenance record/);
+ assert.equal(reads,0);
+});
+test("signature snapshot uses captured descriptor values without later property reads",()=>{
+ const f=signedParserFixture(),baseline=f.verifyClaim();let reads=0;
+ const signatures=f.claim.signatures.map(s=>new Proxy(s,{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}}));
+ assert.deepEqual(f.verifyClaim({...f.claim,signatures}),baseline);
+ assert.equal(reads,0);
+});
+test("signature array cannot substitute records through a custom iterator",()=>{
+ const f=signedParserFixture(),signatures=[...f.claim.signatures];let calls=0;
+ signatures[Symbol.iterator]=function*(){calls++;yield* f.claim.signatures;};
+ signatures[0]={...signatures[0],signature:Buffer.alloc(64).toString("base64")};
+ assert.throws(()=>f.verifyClaim({...f.claim,signatures}),/DENY: parser witness signature mismatch/);
+ assert.equal(calls,0);
+});
+test("signed claim payload preserves canonical historical byte encoding",()=>{
+ const f=signedParserFixture(),p=require("../security/v278-independent-parser-provenance"),r=f.record;
+ const expected=Buffer.from(JSON.stringify([p.DOMAIN,"CLAIM",r.parser,r.version,r.parserDigest,r.configurationDigest,r.manifestDigest,r.reportDigest,r.witnessPin]));
+ assert.deepEqual(p.payload(r),expected);
+ assert.equal(f.verifyClaim().parserClaimDigest,hash(expected));
+});
