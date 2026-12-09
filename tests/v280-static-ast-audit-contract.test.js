@@ -479,3 +479,51 @@ for(const kind of ["witness","signature"]){
   assert.equal(reads,0);
  });
 }
+
+function sourceDescriptorFixture(){
+ const f=twoModules(),gate=require("../security/v276-constitutional-source-integrity-gate");
+ const check=()=>gate.audit(root,f.manifest,f.sources,f.pin);
+ return {f,check};
+}
+for(const kind of ["manifest","sources","dependencies"]){
+ function collection(f){return kind==="dependencies"?f.manifest[0].dependencies:f[kind];}
+ function replace(f,v){if(kind==="dependencies")f.manifest[0].dependencies=v;else f[kind]=v;}
+ const error=kind==="dependencies"?/DENY: invalid or duplicate module declaration/:/DENY: invalid module inventory/;
+ test("v276 "+kind+" rejects accessor positions without executing getter",()=>{
+  const {f,check}=sourceDescriptorFixture(),a=collection(f),original=a[0];let reads=0;
+  Object.defineProperty(a,"0",{enumerable:true,get(){reads++;return original;}});
+  assert.throws(check,error);assert.equal(reads,0);
+ });
+ test("v276 "+kind+" rejects inherited positions",()=>{
+  const {f,check}=sourceDescriptorFixture(),a=collection(f),original=a[0];let reads=0;
+  delete a[0];const proto=Object.create(Array.prototype);
+  Object.defineProperty(proto,"0",{enumerable:true,get(){reads++;return original;}});
+  Object.setPrototypeOf(a,proto);assert.throws(check,error);assert.equal(reads,0);
+ });
+ test("v276 "+kind+" rejects nonenumerable positions",()=>{
+  const {f,check}=sourceDescriptorFixture();
+  Object.defineProperty(collection(f),"0",{enumerable:false});assert.throws(check,error);
+ });
+ test("v276 "+kind+" snapshots descriptors without ordinary reads",()=>{
+  const {f,check}=sourceDescriptorFixture(),baseline=check();let reads=0;
+  replace(f,new Proxy(collection(f),{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}}));
+  assert.deepEqual(check(),baseline);assert.equal(reads,0);
+ });
+}
+for(const [kind,field] of [["manifest","sha256"],["sources","source"]]){
+ test("v276 "+kind+" rejects record accessor without getter execution",()=>{
+  const {f,check}=sourceDescriptorFixture(),r=f[kind][0],original=r[field];let reads=0;
+  Object.defineProperty(r,field,{enumerable:true,get(){reads++;return original;}});
+  assert.throws(check,/DENY: invalid manifest record/);assert.equal(reads,0);
+ });
+ test("v276 "+kind+" uses record descriptor values without ordinary reads",()=>{
+  const {f,check}=sourceDescriptorFixture(),baseline=check();let reads=0;
+  f[kind][0]=new Proxy(f[kind][0],{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+  assert.deepEqual(check(),baseline);assert.equal(reads,0);
+ });
+}
+test("v276 descriptor snapshot preserves canonical manifest digest and deny authority",()=>{
+ const {f,check}=sourceDescriptorFixture(),v=check();
+ assert.equal(v.manifestDigest,f.pin);assert.equal(v.modulesChecked,2);
+ assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
+});
