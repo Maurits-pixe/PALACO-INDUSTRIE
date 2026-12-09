@@ -746,7 +746,7 @@ function fixture296(t){
  function make(head,count,changes={}){const record={leaseCount:h.sequence,leaseHead:h.digest,proposalCount:count,proposalHead:head,reviewerPin,runtimeRoster:pin,signerPin,...changes};return {record,signatures:keys.map(k=>({signerId:k.id,signature:sign(null,registry296.checkpointPayload(record),k.privateKey).toString("base64")}))};}
  function audit(cp){return registry296.auditAttested(file,x.file,pin,reviewerPin,p.pins,p.forbidden,runtimePins,signers,signerPin,cp);}
  function mutate(sql){const d=new DatabaseSync(file);try{d.exec(sql);}finally{d.close();}}
- return {x,p,h,pin,reviewerPin,g,file,db,runtimePins,signers,signerPin,register,make,audit,mutate};
+ return {x,p,h,pin,reviewerPin,g,file,db,runtimePins,signers,signerPin,register,make,audit,mutate,keys};
 }
 const history297=require("../security/v297-historical-constitutional-recovery-proposal-replay");
 function fixture297(t){
