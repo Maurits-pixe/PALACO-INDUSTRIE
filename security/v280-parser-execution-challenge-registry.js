@@ -24,10 +24,18 @@ function openInternal(path,strict){
  db.exec("CREATE TABLE IF NOT EXISTS parser_execution_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, witness_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, attestation_digest TEXT, CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(attestation_digest IS NULL))) STRICT");
  db.exec("CREATE TABLE IF NOT EXISTS parser_execution_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT");
  db.exec("CREATE TRIGGER IF NOT EXISTS parser_execution_writer_policy_no_update_v280 BEFORE UPDATE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END; CREATE TRIGGER IF NOT EXISTS parser_execution_writer_policy_no_delete_v280 BEFORE DELETE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END;");
+ // Exact schema allowlist for the two protected tables. Reject unexpected indexes/triggers too.
+ const expectedSchema=Object.freeze(["CREATE TABLE parser_execution_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, witness_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, attestation_digest TEXT, CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(attestation_digest IS NULL))) STRICT","CREATE TABLE parser_execution_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT","CREATE TRIGGER parser_execution_writer_policy_no_update_v280 BEFORE UPDATE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END","CREATE TRIGGER parser_execution_writer_policy_no_delete_v280 BEFORE DELETE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END"]);
+ function verifySchema(){
+  const rows=db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE tbl_name IN ('parser_execution_challenges_v280','parser_execution_writer_policy_v280') ORDER BY name").all();
+  const actual=rows.filter(r=>r.sql!==null).map(r=>r.sql).sort();
+  const auto=rows.filter(r=>r.sql===null);
+  if(actual.length!==expectedSchema.length||actual.some((v,i)=>v!==[...expectedSchema].sort()[i])||auto.length!==1||auto[0].type!=="index"||auto[0].name!=="sqlite_autoindex_parser_execution_challenges_v280_1")deny("protected writer schema mismatch");
+ }
  const policy=db.prepare("SELECT activation_checkpoint FROM parser_execution_writer_policy_v280 WHERE id=1");
  const activatePolicy=db.prepare("INSERT INTO parser_execution_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)");
  // Recheck within every write transaction, including handles opened before activation.
- function enforcePolicy(checkpointPin){const p=policy.get();if(p){hex(p.activation_checkpoint);if(checkpointPin===null)deny("persistent anchored writer required");}}
+ function enforcePolicy(checkpointPin){verifySchema();const p=policy.get();if(p){hex(p.activation_checkpoint);if(checkpointPin===null)deny("persistent anchored writer required");}}
  const insert=db.prepare("INSERT INTO parser_execution_challenges_v280(challenge,expected,witness_pin,issued_ms,expires_ms) VALUES(?,?,?,?,?)");
  const select=db.prepare("SELECT expected,witness_pin,issued_ms,expires_ms,consumed_ms FROM parser_execution_challenges_v280 WHERE challenge=?");
  const consumeRow=db.prepare("UPDATE parser_execution_challenges_v280 SET consumed_ms=?,attestation_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
@@ -38,9 +46,9 @@ function openInternal(path,strict){
   if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid challenge lifetime");
   db.exec("BEGIN IMMEDIATE");
   try{
-   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("transaction checkpoint anchor mismatch");
+   enforcePolicy(checkpointPin);
    const issued=now(),challenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,challenge});
    if(insert.run(challenge,JSON.stringify(expected),pin,issued,issued+ttlMs).changes!==1)deny("challenge issuance conflict");
    const after=before===null?null:inspectTransaction(db);
@@ -56,9 +64,9 @@ function openInternal(path,strict){
   active();const r=snapshot(record,[...FIELDS,"challenge"]);
   db.exec("BEGIN IMMEDIATE");
   try{
-   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("transaction checkpoint anchor mismatch");
+   enforcePolicy(checkpointPin);
    const row=select.get(r.challenge),start=now();
    if(!row)deny("unknown execution challenge");
    if(row.consumed_ms!==null)deny("execution challenge already consumed");
@@ -82,6 +90,7 @@ function openInternal(path,strict){
   active();const pin=hex(expectedCheckpointDigest);
   db.exec("BEGIN IMMEDIATE");
   try{
+   verifySchema();
    if(policy.get())deny("persistent writer policy already active");
    const before=inspectTransaction(db);
    if(before.checkpointDigest!==pin)deny("transaction checkpoint anchor mismatch");
