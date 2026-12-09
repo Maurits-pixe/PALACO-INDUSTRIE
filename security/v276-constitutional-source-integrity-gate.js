@@ -34,19 +34,19 @@ function auditSnapshot(root,manifest,sources,expectedManifestDigest){
  const canonical=Object.freeze([...map.values()].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0).map(m=>Object.freeze({...m,dependencies:Object.freeze(m.dependencies)})));
  const manifestDigest=hash(JSON.stringify([DOMAIN,root,canonical]));
  if(manifestDigest!==expectedManifestDigest)deny("manifest anchor mismatch");
- const seen=new Set();
+ const seen=new Set(),verifiedSources=[];
  for(const record of sourceRows){
  const s=snapshotRecord(record,["name","source"]);const m=map.get(name(s.name));
  if(!m||seen.has(s.name)||typeof s.source!=="string")deny("missing or duplicate source");
  bytes+=Buffer.byteLength(s.source);if(bytes>16000000)deny("source budget exceeded");
  if(hash(s.source)!==m.sha256)deny("source digest mismatch");
- seen.add(s.name);
+ seen.add(s.name);verifiedSources.push(s);
  }
  const active=new Set(),done=new Set();
  function visit(n){if(active.has(n))deny("cyclic module declaration");if(done.has(n))return;const m=map.get(n);if(!m)deny("missing declared dependency");active.add(n);for(const d of m.dependencies)visit(d);active.delete(n);done.add(n);}
  visit(root);if(done.size!==map.size)deny("unreachable module declaration");
  const report=Object.freeze({verdict:"ANCHORED_DECLARED_SOURCE_GRAPH_ONLY",manifestDigest,modulesChecked:done.size,sourceBytesChecked:bytes,declaredGraphAcyclic:true,actualImportsIndependentlyParsed:false,runtimeModuleIntegrityVerified:false,externalAnchorIndependentlyAuthenticated:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
- return Object.freeze({report,manifest:canonical});
+ return Object.freeze({report,manifest:canonical,sources:Object.freeze(verifiedSources)});
 }
 function audit(root,manifest,sources,expectedManifestDigest){return auditSnapshot(root,manifest,sources,expectedManifestDigest).report;}
 module.exports={DOMAIN,audit,auditSnapshot};
