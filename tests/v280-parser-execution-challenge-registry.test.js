@@ -168,3 +168,67 @@ test("abrupt process death after committed consumption preserves replay denial",
  const [,signal]=await w.exit;assert.equal(signal,"SIGKILL");
  f.registry.close();assert.throws(()=>f.consume(r,f.connect()),/DENY: execution challenge already consumed/);
 });
+
+const {inspect:inspectCheckpoint}=require("../security/v280-parser-execution-challenge-checkpoint");
+function checkpoint(f){return inspectCheckpoint(f.file);}
+function anchored(f,r,pin=checkpoint(f).checkpointDigest,h=f.registry){return h.consumeAnchored(r,f.pem,f.sign(r),pin);}
+test("anchored consumption binds independently inspected pre and post checkpoints",t=>{
+ const f=fixture(t),r=f.issue(),before=checkpoint(f),v=anchored(f,r,before.checkpointDigest),after=checkpoint(f);
+ assert.equal(v.previousCheckpointDigest,before.checkpointDigest);assert.equal(v.nextCheckpointDigest,after.checkpointDigest);
+ assert.equal(v.transactionCheckpointBindingVerified,true);assert.notEqual(v.previousCheckpointDigest,v.nextCheckpointDigest);
+ assert.equal(after.rowsChecked,before.rowsChecked);assert.equal(after.consumedChallenges,before.consumedChallenges+1);
+ assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
+ assert.equal(v.databaseRollbackProtectionVerified,false);
+});
+test("stale checkpoint after issuance denies without consuming target",t=>{
+ const f=fixture(t),r=f.issue(),before=checkpoint(f);f.issue();const current=checkpoint(f);
+ assert.throws(()=>anchored(f,r,before.checkpointDigest),/DENY: transaction checkpoint anchor mismatch/);
+ assert.deepEqual(checkpoint(f),current);
+ assert.equal(anchored(f,r,current.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("stale checkpoint after competing consumption denies even for different challenge",t=>{
+ const f=fixture(t),a=f.issue(),b=f.issue(),before=checkpoint(f),other=f.connect();
+ anchored(f,a,before.checkpointDigest,other);const current=checkpoint(f);
+ assert.throws(()=>anchored(f,b,before.checkpointDigest),/DENY: transaction checkpoint anchor mismatch/);
+ assert.deepEqual(checkpoint(f),current);assert.equal(anchored(f,b,current.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("invalid anchored signature rolls back without changing checkpoint",t=>{
+ const f=fixture(t),r=f.issue(),before=checkpoint(f),sig=Buffer.from(f.sign(r),"base64");sig[0]^=1;
+ assert.throws(()=>f.registry.consumeAnchored(r,f.pem,sig.toString("base64"),before.checkpointDigest),/DENY: execution witness signature mismatch/);
+ assert.deepEqual(checkpoint(f),before);assert.equal(anchored(f,r,before.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("anchored consumption rejects invalid external pin without state change",t=>{
+ const f=fixture(t),r=f.issue(),before=checkpoint(f);
+ for(const p of [null,undefined,"INVALID","A".repeat(64)])assert.throws(()=>f.registry.consumeAnchored(r,f.pem,f.sign(r),p),/DENY: invalid challenge registry digest/);
+ assert.deepEqual(checkpoint(f),before);
+});
+test("anchored committed receipt survives registry close and reopen",t=>{
+ const f=fixture(t),r=f.issue(),before=checkpoint(f),v=anchored(f,r,before.checkpointDigest);
+ f.registry.close();const h=f.connect();assert.equal(checkpoint(f).checkpointDigest,v.nextCheckpointDigest);
+ assert.throws(()=>anchored(f,r,before.checkpointDigest,h),/DENY: transaction checkpoint anchor mismatch/);
+ assert.throws(()=>anchored(f,r,v.nextCheckpointDigest,h),/DENY: execution challenge already consumed/);
+});
+test("legacy unanchored consumption does not claim checkpoint binding",t=>{
+ const f=fixture(t),v=f.consume(f.issue());
+ assert.equal(Object.hasOwn(v,"transactionCheckpointBindingVerified"),false);
+ assert.equal(Object.hasOwn(v,"previousCheckpointDigest"),false);
+});
+test("two processes consuming distinct challenges from same checkpoint have exactly one winner",{timeout:30000},async t=>{
+ const f=fixture(t),a=f.issue(),b=f.issue(),before=checkpoint(f);
+ const code=`
+ const d=JSON.parse(process.env.PALACO_TEST_INPUT),r=require(d.module).open(d.file);
+ process.once("message",()=>{
+ let result;try{const v=r.consumeAnchored(d.record,d.pem,d.signature,d.pin);result={ok:true,previous:v.previousCheckpointDigest,next:v.nextCheckpointDigest};}
+ catch(e){result={ok:false,error:e.message};}
+ r.close();process.send(result,()=>process.disconnect());
+ });process.send({ready:true});
+ `;
+ const x=worker(t,code,{...workerInput(f,a),pin:before.checkpointDigest}),y=worker(t,code,{...workerInput(f,b),pin:before.checkpointDigest});
+ assert.deepEqual(await Promise.all([x.message(),y.message()]),[{ready:true},{ready:true}]);
+ const pending=Promise.all([x.message(),y.message()]);x.child.send("consume");y.child.send("consume");const results=await pending;
+ assert.equal(results.filter(v=>v.ok).length,1);const winner=results.find(v=>v.ok),loser=results.find(v=>!v.ok);
+ assert.match(loser.error,/DENY: transaction checkpoint anchor mismatch/);
+ const after=checkpoint(f);assert.equal(after.consumedChallenges,1);assert.equal(winner.previous,before.checkpointDigest);assert.equal(winner.next,after.checkpointDigest);
+ assert.deepEqual(await Promise.all([x.exit,y.exit]),[[0,null],[0,null]]);
+ const remaining=results[0].ok?b:a;assert.equal(anchored(f,remaining,after.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
