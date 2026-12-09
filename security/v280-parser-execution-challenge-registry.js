@@ -86,8 +86,10 @@ function openInternal(path,strict){
    const before=inspectTransaction(db);
    if(before.checkpointDigest!==pin)deny("transaction checkpoint anchor mismatch");
    if(activatePolicy.run(pin).changes!==1)deny("writer policy activation conflict");
+   const after=inspectTransaction(db);
+   if(after.persistentAnchoredWriterRequired!==true||after.activationCheckpointDigest!==pin||after.checkpointDigest===pin||after.rowsChecked!==before.rowsChecked||after.consumedChallenges!==before.consumedChallenges)deny("writer policy checkpoint transition mismatch");
    db.exec("COMMIT");
-   return Object.freeze({persistentAnchoredWriterRequired:true,activationCheckpointDigest:pin,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+   return Object.freeze({persistentAnchoredWriterRequired:true,activationCheckpointDigest:pin,previousCheckpointDigest:pin,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
  function close(){if(!closed){db.close();closed=true;}}
