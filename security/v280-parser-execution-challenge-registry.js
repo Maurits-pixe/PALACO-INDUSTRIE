@@ -22,6 +22,12 @@ function openInternal(path,strict){
  try{
  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
  db.exec("CREATE TABLE IF NOT EXISTS parser_execution_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, witness_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, attestation_digest TEXT, CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(attestation_digest IS NULL))) STRICT");
+ db.exec("CREATE TABLE IF NOT EXISTS parser_execution_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT");
+ db.exec("CREATE TRIGGER IF NOT EXISTS parser_execution_writer_policy_no_update_v280 BEFORE UPDATE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END; CREATE TRIGGER IF NOT EXISTS parser_execution_writer_policy_no_delete_v280 BEFORE DELETE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END;");
+ const policy=db.prepare("SELECT activation_checkpoint FROM parser_execution_writer_policy_v280 WHERE id=1");
+ const activatePolicy=db.prepare("INSERT INTO parser_execution_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)");
+ // Recheck within every write transaction, including handles opened before activation.
+ function enforcePolicy(checkpointPin){const p=policy.get();if(p){hex(p.activation_checkpoint);if(checkpointPin===null)deny("persistent anchored writer required");}}
  const insert=db.prepare("INSERT INTO parser_execution_challenges_v280(challenge,expected,witness_pin,issued_ms,expires_ms) VALUES(?,?,?,?,?)");
  const select=db.prepare("SELECT expected,witness_pin,issued_ms,expires_ms,consumed_ms FROM parser_execution_challenges_v280 WHERE challenge=?");
  const consumeRow=db.prepare("UPDATE parser_execution_challenges_v280 SET consumed_ms=?,attestation_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
@@ -32,6 +38,7 @@ function openInternal(path,strict){
   if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid challenge lifetime");
   db.exec("BEGIN IMMEDIATE");
   try{
+   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("transaction checkpoint anchor mismatch");
    const issued=now(),challenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,challenge});
@@ -49,6 +56,7 @@ function openInternal(path,strict){
   active();const r=snapshot(record,[...FIELDS,"challenge"]);
   db.exec("BEGIN IMMEDIATE");
   try{
+   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("transaction checkpoint anchor mismatch");
    const row=select.get(r.challenge),start=now();
@@ -69,8 +77,21 @@ function openInternal(path,strict){
  function consume(record,publicKeyPem,signature){if(strict)deny("anchored writer required");return consumeInternal(record,publicKeyPem,signature,null);}
  // The pin must be independently retained and current; this API cannot authenticate its origin.
  function consumeAnchored(record,publicKeyPem,signature,expectedCheckpointDigest){return consumeInternal(record,publicKeyPem,signature,hex(expectedCheckpointDigest));}
+ // Administrative activation is separate from execution authorization.
+ function activateAnchoredPolicy(expectedCheckpointDigest){
+  active();const pin=hex(expectedCheckpointDigest);
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   if(policy.get())deny("persistent writer policy already active");
+   const before=inspectTransaction(db);
+   if(before.checkpointDigest!==pin)deny("transaction checkpoint anchor mismatch");
+   if(activatePolicy.run(pin).changes!==1)deny("writer policy activation conflict");
+   db.exec("COMMIT");
+   return Object.freeze({persistentAnchoredWriterRequired:true,activationCheckpointDigest:pin,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
+ }
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,issueAnchored,consume,consumeAnchored,close});
+ return Object.freeze({issue,issueAnchored,consume,consumeAnchored,activateAnchoredPolicy,close});
  }catch(e){db.close();throw e;}
 }
 // Strict mode is scoped to this handle, not a database-wide access-control boundary.
