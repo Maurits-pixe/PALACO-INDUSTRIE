@@ -39,8 +39,17 @@ function inspectTransaction(db){
   }else if(r.attestation_digest!==null)deny("invalid checkpoint consumption");
   digest=hash(JSON.stringify([DOMAIN,"ROW",digest,challenge,hash(bytes),pin,issued,expires,receipt]));
  }
- const checkpointDigest=hash(JSON.stringify([DOMAIN,"CHECKPOINT",digest,count,consumed]));
- return Object.freeze({checkpointDigest,rowsChecked:count,consumedChallenges:consumed});
+ const stateDigest=hash(JSON.stringify([DOMAIN,"CHECKPOINT",digest,count,consumed]));
+ // Preserve inactive historical digests; active policy uses a distinct envelope.
+ const schema=db.prepare("SELECT type FROM sqlite_schema WHERE name='parser_execution_writer_policy_v280'").get();
+ if(!schema)return Object.freeze({checkpointDigest:stateDigest,rowsChecked:count,consumedChallenges:consumed});
+ if(schema.type!=="table")deny("invalid checkpoint policy schema");
+ const policies=db.prepare("SELECT id,activation_checkpoint FROM parser_execution_writer_policy_v280 LIMIT 2").all();
+ if(!policies.length)return Object.freeze({checkpointDigest:stateDigest,rowsChecked:count,consumedChallenges:consumed});
+ if(policies.length!==1||policies[0].id!==1)deny("invalid checkpoint policy row");
+ const activationCheckpointDigest=hex(policies[0].activation_checkpoint);
+ const checkpointDigest=hash(JSON.stringify([DOMAIN,"ACTIVE_WRITER_POLICY/1",stateDigest,activationCheckpointDigest]));
+ return Object.freeze({checkpointDigest,rowsChecked:count,consumedChallenges:consumed,persistentAnchoredWriterRequired:true,activationCheckpointDigest});
 }
 function audit(path,expectedDigest){
  const pin=hex(expectedDigest),v=inspect(path);
