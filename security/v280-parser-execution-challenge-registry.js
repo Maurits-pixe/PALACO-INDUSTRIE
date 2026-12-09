@@ -21,9 +21,6 @@ function openInternal(path,strict){
  const db=new DatabaseSync(path);
  try{
  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
- db.exec("CREATE TABLE IF NOT EXISTS parser_execution_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, witness_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, attestation_digest TEXT, CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(attestation_digest IS NULL))) STRICT");
- db.exec("CREATE TABLE IF NOT EXISTS parser_execution_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT");
- db.exec("CREATE TRIGGER IF NOT EXISTS parser_execution_writer_policy_no_update_v280 BEFORE UPDATE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END; CREATE TRIGGER IF NOT EXISTS parser_execution_writer_policy_no_delete_v280 BEFORE DELETE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END;");
  // Exact schema allowlist for the two protected tables. Reject unexpected indexes/triggers too.
  const expectedSchema=Object.freeze(["CREATE TABLE parser_execution_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, witness_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, attestation_digest TEXT, CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(attestation_digest IS NULL))) STRICT","CREATE TABLE parser_execution_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT","CREATE TRIGGER parser_execution_writer_policy_no_update_v280 BEFORE UPDATE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END","CREATE TRIGGER parser_execution_writer_policy_no_delete_v280 BEFORE DELETE ON parser_execution_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable writer policy'); END"]);
  function verifySchema(){
@@ -32,6 +29,14 @@ function openInternal(path,strict){
   const auto=rows.filter(r=>r.sql===null);
   if(actual.length!==expectedSchema.length||actual.some((v,i)=>v!==[...expectedSchema].sort()[i])||auto.length!==1||auto[0].type!=="index"||auto[0].name!=="sqlite_autoindex_parser_execution_challenges_v280_1")deny("protected writer schema mismatch");
  }
+ // Bootstrap only a database without protected objects; never repair a partial schema.
+ db.exec("BEGIN IMMEDIATE");
+ try{
+  const existing=db.prepare("SELECT name FROM main.sqlite_schema WHERE tbl_name IN ('parser_execution_challenges_v280','parser_execution_writer_policy_v280') OR name IN ('parser_execution_challenges_v280','parser_execution_writer_policy_v280','parser_execution_writer_policy_no_update_v280','parser_execution_writer_policy_no_delete_v280') LIMIT 1").get();
+  if(!existing){for(const sql of expectedSchema)db.exec(sql);}
+  verifySchema();
+  db.exec("COMMIT");
+ }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  const policy=db.prepare("SELECT activation_checkpoint FROM parser_execution_writer_policy_v280 WHERE id=1");
  const activatePolicy=db.prepare("INSERT INTO parser_execution_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)");
  // Recheck within every write transaction, including handles opened before activation.
