@@ -477,3 +477,64 @@ test("complete protected schema reopens with active policy intact",t=>{
  assert.throws(()=>h.issue(f.context,f.pin),/DENY: persistent anchored writer required/);
  assert.equal(h.issueAnchored(f.context,f.pin,v.nextCheckpointDigest).transactionCheckpointBindingVerified,true);
 });
+
+const {reopenAnchored}=require("../security/v280-parser-execution-challenge-registry");
+test("anchored reopen denies missing file without creating database",t=>{
+ const f=fixture(t),missing=path.join(path.dirname(f.file),"missing.sqlite"),pin=checkpoint(f).checkpointDigest;
+ assert.throws(()=>reopenAnchored(missing,pin),/DENY: existing anchored registry required/);
+ assert.equal(fs.existsSync(missing),false);
+});
+test("anchored reopen rejects directory rather than database file",t=>{
+ const f=fixture(t);assert.throws(()=>reopenAnchored(path.dirname(f.file),checkpoint(f).checkpointDigest),/DENY: existing anchored registry required/);
+});
+test("anchored reopen rejects empty existing database without bootstrapping",t=>{
+ const f=fixture(t),file=path.join(path.dirname(f.file),"empty.sqlite"),db=new DatabaseSync(file);db.close();
+ assert.throws(()=>reopenAnchored(file,checkpoint(f).checkpointDigest),/DENY: existing anchored schema required/);
+ const read=new DatabaseSync(file,{readOnly:true});try{assert.equal(read.prepare("SELECT count(*) AS n FROM sqlite_schema").get().n,0);}finally{read.close();}
+});
+test("anchored reopen rejects completely removed protected schema",t=>{
+ const f=fixture(t),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);f.registry.close();
+ f.edit("DROP TABLE parser_execution_writer_policy_v280");f.edit("DROP TABLE parser_execution_challenges_v280");
+ assert.throws(()=>reopenAnchored(f.file,v.nextCheckpointDigest),/DENY: existing anchored schema required/);
+ const db=new DatabaseSync(f.file,{readOnly:true});try{assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema").get().n,0);}finally{db.close();}
+});
+test("anchored reopen rejects matching inactive checkpoint",t=>{
+ const f=fixture(t),pin=checkpoint(f).checkpointDigest;f.registry.close();
+ assert.throws(()=>reopenAnchored(f.file,pin),/DENY: active persistent writer policy required/);
+ assert.equal(checkpoint(f).checkpointDigest,pin);
+});
+test("anchored reopen rejects incorrect checkpoint without state change",t=>{
+ const f=fixture(t),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);f.registry.close();
+ const before=checkpoint(f);assert.throws(()=>reopenAnchored(f.file,hash("wrong recovery pin")),/DENY: reopen checkpoint anchor mismatch/);
+ assert.deepEqual(checkpoint(f),before);assert.equal(before.checkpointDigest,v.nextCheckpointDigest);
+});
+test("anchored reopen rejects malformed pin before touching nonexistent path",t=>{
+ const f=fixture(t),file=path.join(path.dirname(f.file),"invalid.sqlite");
+ for(const pin of [null,undefined,"BAD","A".repeat(64)])assert.throws(()=>reopenAnchored(file,pin),/DENY: invalid challenge registry digest/);
+ assert.equal(fs.existsSync(file),false);
+});
+test("anchored reopen rejects historical active-policy database copy",t=>{
+ const f=fixture(t),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);f.registry.close();
+ const historical=path.join(path.dirname(f.file),"historical.sqlite");fs.copyFileSync(f.file,historical);
+ const h=f.connect(),a=h.issueAnchored(f.context,f.pin,v.nextCheckpointDigest,300000);h.close();
+ assert.equal(inspectCheckpoint(historical).checkpointDigest,v.nextCheckpointDigest);
+ assert.throws(()=>reopenAnchored(historical,a.nextCheckpointDigest),/DENY: reopen checkpoint anchor mismatch/);
+ assert.equal(inspectCheckpoint(historical).checkpointDigest,v.nextCheckpointDigest);
+});
+test("anchored reopen returns strict handle and preserves active checkpoint continuity",t=>{
+ const f=fixture(t),r=f.issue(),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);f.registry.close();
+ const h=reopenAnchored(f.file,v.nextCheckpointDigest);try{
+  assert.throws(()=>h.issue(f.context,f.pin),/DENY: anchored writer required/);
+  assert.throws(()=>h.consume(r,f.pem,f.sign(r)),/DENY: anchored writer required/);
+  const a=anchored(f,r,v.nextCheckpointDigest,h);
+  assert.equal(a.previousCheckpointDigest,v.nextCheckpointDigest);assert.equal(a.nextCheckpointDigest,checkpoint(f).checkpointDigest);
+  assert.equal(a.authorization,"DENY");assert.equal(a.executionAllowed,false);assert.equal(a.releaseAllowed,false);
+ }finally{h.close();}
+});
+test("anchored reopen rejects missing trigger even with matching data digest",t=>{
+ const f=fixture(t),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);f.registry.close();
+ f.edit("DROP TRIGGER parser_execution_writer_policy_no_delete_v280");
+ assert.equal(checkpoint(f).checkpointDigest,v.nextCheckpointDigest);
+ assert.throws(()=>reopenAnchored(f.file,v.nextCheckpointDigest),/DENY: protected writer schema mismatch/);
+ const db=new DatabaseSync(f.file,{readOnly:true});try{assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name='parser_execution_writer_policy_no_delete_v280'").get().n,0);}finally{db.close();}
+});
