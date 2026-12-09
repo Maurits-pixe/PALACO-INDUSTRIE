@@ -2,6 +2,7 @@
 const {DatabaseSync}=require("node:sqlite");
 const {randomBytes}=require("node:crypto");
 const {audit:verifyClaim}=require("./v280-parser-execution-attestation");
+const {inspectTransaction}=require("./v280-parser-execution-challenge-checkpoint");
 const DOMAIN="PALACO-INDUSTRIE/v280/parser-execution-challenge-registry/1";
 const FIELDS=Object.freeze(["parserDigest","configurationDigest","manifestDigest","adapterEvidenceDigest","convergenceDigest","environmentDigest"]);
 const now=Date.now.bind(Date);
@@ -33,10 +34,12 @@ function open(path){
   insert.run(challenge,JSON.stringify(expected),pin,issued,issued+ttlMs);
   return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs});
  }
- function consume(record,publicKeyPem,signature){
+ function consumeInternal(record,publicKeyPem,signature,checkpointPin){
   active();const r=snapshot(record,[...FIELDS,"challenge"]);
   db.exec("BEGIN IMMEDIATE");
   try{
+   const before=checkpointPin===null?null:inspectTransaction(db);
+   if(before!==null&&before.checkpointDigest!==checkpointPin)deny("transaction checkpoint anchor mismatch");
    const row=select.get(r.challenge),start=now();
    if(!row)deny("unknown execution challenge");
    if(row.consumed_ms!==null)deny("execution challenge already consumed");
@@ -46,12 +49,17 @@ function open(path){
    const result=verifyClaim(expected,r,publicKeyPem,row.witness_pin,signature),end=now();
    if(end<start||end>=row.expires_ms)deny("execution challenge outside validity window");
    if(consumeRow.run(end,result.attestationDigest,r.challenge,end,end).changes!==1)deny("execution challenge consumption conflict");
+   const after=before===null?null:inspectTransaction(db);
+   if(after!==null&&(after.rowsChecked!==before.rowsChecked||after.consumedChallenges!==before.consumedChallenges+1))deny("transaction checkpoint transition mismatch");
    db.exec("COMMIT");
-   return Object.freeze({...result,verdict:"LOCALLY_CONSUMED_SIGNED_EXECUTION_CLAIM_ONLY",localChallengeConsumptionVerified:true,localChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+   return Object.freeze({...result,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true}),verdict:"LOCALLY_CONSUMED_SIGNED_EXECUTION_CLAIM_ONLY",localChallengeConsumptionVerified:true,localChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
+ function consume(record,publicKeyPem,signature){return consumeInternal(record,publicKeyPem,signature,null);}
+ // The pin must be independently retained and current; this API cannot authenticate its origin.
+ function consumeAnchored(record,publicKeyPem,signature,expectedCheckpointDigest){return consumeInternal(record,publicKeyPem,signature,hex(expectedCheckpointDigest));}
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,consume,close});
+ return Object.freeze({issue,consume,consumeAnchored,close});
  }catch(e){db.close();throw e;}
 }
 module.exports={DOMAIN,open};
