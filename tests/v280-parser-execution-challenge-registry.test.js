@@ -302,7 +302,7 @@ test("persistent policy activation binds current checkpoint and preserves denial
  const f=fixture(t),before=checkpoint(f),v=f.registry.activateAnchoredPolicy(before.checkpointDigest);
  assert.equal(v.persistentAnchoredWriterRequired,true);assert.equal(v.activationCheckpointDigest,before.checkpointDigest);
  assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
- assert.ok(Object.isFrozen(v));assert.deepEqual(checkpoint(f),before);
+ assert.ok(Object.isFrozen(v));assert.equal(v.previousCheckpointDigest,before.checkpointDigest);assert.equal(v.nextCheckpointDigest,checkpoint(f).checkpointDigest);assert.notEqual(v.nextCheckpointDigest,before.checkpointDigest);
 });
 test("persistent policy rejects stale activation without changing writer mode",t=>{
  const f=fixture(t),before=checkpoint(f);f.issue();
@@ -320,13 +320,13 @@ test("activation blocks unanchored issuance and consumption on previously opened
   assert.throws(()=>h.issue(f.context,f.pin),/DENY: persistent anchored writer required/);
   assert.throws(()=>h.consume(r,f.pem,f.sign(r)),/DENY: persistent anchored writer required/);
  }
- assert.deepEqual(checkpoint(f),before);
- assert.equal(anchored(f,r,before.checkpointDigest,old).transactionCheckpointBindingVerified,true);
+ const active=checkpoint(f);assert.equal(active.activationCheckpointDigest,before.checkpointDigest);
+ assert.equal(anchored(f,r,active.checkpointDigest,old).transactionCheckpointBindingVerified,true);
 });
 test("policy survives close and reopen and still permits anchored issuance",t=>{
- const f=fixture(t),before=checkpoint(f);f.registry.activateAnchoredPolicy(before.checkpointDigest);f.registry.close();
+ const f=fixture(t),before=checkpoint(f),activation=f.registry.activateAnchoredPolicy(before.checkpointDigest);f.registry.close();
  const h=f.connect();assert.throws(()=>h.issue(f.context,f.pin),/DENY: persistent anchored writer required/);
- const a=h.issueAnchored(f.context,f.pin,before.checkpointDigest,300000);
+ const a=h.issueAnchored(f.context,f.pin,activation.nextCheckpointDigest,300000);
  assert.equal(a.nextCheckpointDigest,checkpoint(f).checkpointDigest);
  assert.throws(()=>h.consume(a.expected,f.pem,f.sign(a.expected)),/DENY: persistent anchored writer required/);
  assert.equal(anchored(f,a.expected,a.nextCheckpointDigest,h).transactionCheckpointBindingVerified,true);
@@ -370,5 +370,30 @@ test("preactivation process observes persistent policy on next write",{timeout:3
  assert.deepEqual(await w.message(),{ready:true});f.registry.activateAnchoredPolicy(pin);
  const pending=w.message();w.child.send("issue");const result=await pending;
  assert.equal(result.ok,false);assert.match(result.error,/DENY: persistent anchored writer required/);
- assert.deepEqual(await w.exit,[0,null]);assert.equal(checkpoint(f).checkpointDigest,pin);
+ assert.deepEqual(await w.exit,[0,null]);assert.equal(checkpoint(f).activationCheckpointDigest,pin);assert.notEqual(checkpoint(f).checkpointDigest,pin);
+});
+
+test("active policy checkpoint uses independent domain separated envelope",t=>{
+ const f=fixture(t),before=checkpoint(f),v=f.registry.activateAnchoredPolicy(before.checkpointDigest);
+ const {DOMAIN}=require("../security/v280-parser-execution-challenge-checkpoint");
+ assert.equal(v.nextCheckpointDigest,hash(JSON.stringify([DOMAIN,"ACTIVE_WRITER_POLICY/1",before.checkpointDigest,before.checkpointDigest])));
+ assert.equal(checkpoint(f).persistentAnchoredWriterRequired,true);
+});
+test("preactivation pin cannot authorize anchored write after policy activation",t=>{
+ const f=fixture(t),before=checkpoint(f);f.registry.activateAnchoredPolicy(before.checkpointDigest);const current=checkpoint(f);
+ assert.throws(()=>f.registry.issueAnchored(f.context,f.pin,before.checkpointDigest),/DENY: transaction checkpoint anchor mismatch/);
+ assert.deepEqual(checkpoint(f),current);
+});
+test("policy removal detected against retained active checkpoint",t=>{
+ const f=fixture(t),before=checkpoint(f),v=f.registry.activateAnchoredPolicy(before.checkpointDigest);
+ f.edit("DROP TRIGGER parser_execution_writer_policy_no_delete_v280");
+ f.edit("DELETE FROM parser_execution_writer_policy_v280");
+ assert.equal(checkpoint(f).checkpointDigest,before.checkpointDigest);
+ assert.throws(()=>f.registry.issueAnchored(f.context,f.pin,v.nextCheckpointDigest),/DENY: transaction checkpoint anchor mismatch/);
+});
+test("policy replacement detected against retained active checkpoint",t=>{
+ const f=fixture(t),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest);
+ f.edit("DROP TRIGGER parser_execution_writer_policy_no_update_v280");
+ f.edit("UPDATE parser_execution_writer_policy_v280 SET activation_checkpoint=? WHERE id=1",hash("different activation"));
+ assert.throws(()=>f.registry.issueAnchored(f.context,f.pin,v.nextCheckpointDigest),/DENY: transaction checkpoint anchor mismatch/);
 });
