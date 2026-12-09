@@ -441,3 +441,41 @@ test("witness descriptor snapshot preserves historical roster digest encoding",(
  assert.equal(p.roster(f.pins),hash(JSON.stringify([p.DOMAIN,"ROSTER",rows])));
  assert.equal(p.roster(f.pins),f.record.witnessPin);
 });
+
+for(const kind of ["witness","signature"]){
+ function pairFixture(){
+  const f=signedParserFixture(),pair=kind==="witness"?[...f.pins]:[...f.claim.signatures];
+  const check=values=>kind==="witness"?f.verifyClaim(f.claim,values):f.verifyClaim({...f.claim,signatures:values});
+  return {f,pair,check};
+ }
+ test(kind+" pair rejects accessor position without invoking getter",()=>{
+  const {pair,check}=pairFixture(),original=pair[0];let reads=0;
+  Object.defineProperty(pair,"0",{enumerable:true,get(){reads++;return original;}});
+  assert.throws(()=>check(pair),/DENY: invalid provenance array position/);
+  assert.equal(reads,0);
+ });
+ test(kind+" pair rejects missing own position",()=>{
+  const {pair,check}=pairFixture();delete pair[0];
+  assert.throws(()=>check(pair),/DENY: invalid provenance array position/);
+ });
+ test(kind+" pair rejects inherited position without invoking getter",()=>{
+  const {pair,check}=pairFixture(),original=pair[0];let reads=0;
+  delete pair[0];
+  const proto=Object.create(Array.prototype);
+  Object.defineProperty(proto,"0",{enumerable:true,get(){reads++;return original;}});
+  Object.setPrototypeOf(pair,proto);
+  assert.throws(()=>check(pair),/DENY: invalid provenance array position/);
+  assert.equal(reads,0);
+ });
+ test(kind+" pair rejects nonenumerable own position",()=>{
+  const {pair,check}=pairFixture();
+  Object.defineProperty(pair,"0",{enumerable:false});
+  assert.throws(()=>check(pair),/DENY: invalid provenance array position/);
+ });
+ test(kind+" pair snapshots length and positions without ordinary property reads",()=>{
+  const {pair,check}=pairFixture(),baseline=check(pair);let reads=0;
+  const wrapped=new Proxy(pair,{get(target,key,receiver){reads++;return Reflect.get(target,key,receiver);}});
+  assert.deepEqual(check(wrapped),baseline);
+  assert.equal(reads,0);
+ });
+}
