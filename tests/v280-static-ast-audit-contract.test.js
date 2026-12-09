@@ -274,3 +274,42 @@ test("unified gate invokes host adapter exactly once per module for compatible s
  assert.equal(calls,2);
  assert.equal(v.authorization,"DENY");
 });
+
+test("unified gate retains captured AST verifier after export replacement",()=>{
+ const f=signedParserFixture(),baseline=f.verifyUnified();
+ const mod=require("../security/v280-static-ast-import-audit");
+ const original=mod.audit;let replacements=0;
+ try{
+  mod.audit=()=>{replacements++;throw Error("replacement AST verifier");};
+  assert.deepEqual(f.verifyUnified(),baseline);
+  assert.throws(()=>f.verifyUnified(empty),/DENY: AST import mismatch/);
+  assert.equal(replacements,0);
+ }finally{mod.audit=original;}
+});
+test("unified gate retains captured provenance verifier after export replacement",()=>{
+ const f=signedParserFixture(),baseline=f.verifyUnified();
+ const mod=require("../security/v278-independent-parser-provenance");
+ const original=mod.audit;let replacements=0,calls=0;
+ try{
+  mod.audit=()=>{replacements++;throw Error("replacement provenance verifier");};
+  assert.deepEqual(f.verifyUnified(),baseline);
+  const sig=Buffer.from(f.claim.signatures[0].signature,"base64");sig[0]^=1;
+  f.claim.signatures[0].signature=sig.toString("base64");
+  assert.throws(()=>f.verifyUnified(()=>{calls++;return empty();}),/DENY: parser witness signature mismatch/);
+  assert.equal(replacements,0);assert.equal(calls,0);
+ }finally{mod.audit=original;}
+});
+test("unified gate retains captured configuration verifier after export replacement",()=>{
+ const f=signedParserFixture(),baseline=f.verifyUnified();
+ const mod=require("../security/v280-static-ast-import-audit");
+ const original=mod.requestedConfigurationDigest;
+ const config=Buffer.from(JSON.stringify({ecmaVersion:5,sourceType:"script"}));
+ let replacements=0,calls=0;
+ try{
+  mod.requestedConfigurationDigest=()=>{replacements++;return hash(config);};
+  assert.deepEqual(f.verifyUnified(),baseline);
+  f.record.configurationDigest=hash(config);
+  assert.throws(()=>f.verifyUnified(()=>{calls++;return empty();},f.signRecord(),config,hash(config)),/DENY: parser evidence convergence mismatch: incompatible configuration/);
+  assert.equal(replacements,0);assert.equal(calls,0);
+ }finally{mod.requestedConfigurationDigest=original;}
+});
