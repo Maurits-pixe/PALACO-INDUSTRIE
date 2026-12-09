@@ -397,3 +397,52 @@ test("policy replacement detected against retained active checkpoint",t=>{
  f.edit("UPDATE parser_execution_writer_policy_v280 SET activation_checkpoint=? WHERE id=1",hash("different activation"));
  assert.throws(()=>f.registry.issueAnchored(f.context,f.pin,v.nextCheckpointDigest),/DENY: transaction checkpoint anchor mismatch/);
 });
+
+const schemaMutations=[
+ ["missing update guard","DROP TRIGGER parser_execution_writer_policy_no_update_v280"],
+ ["missing delete guard","DROP TRIGGER parser_execution_writer_policy_no_delete_v280"],
+ ["unexpected challenge index","CREATE INDEX unexpected_challenge_idx ON parser_execution_challenges_v280(issued_ms)"],
+ ["unexpected policy index","CREATE INDEX unexpected_policy_idx ON parser_execution_writer_policy_v280(activation_checkpoint)"],
+ ["unexpected challenge trigger","CREATE TRIGGER unexpected_challenge_trigger AFTER INSERT ON parser_execution_challenges_v280 BEGIN SELECT 1; END"],
+ ["unexpected policy trigger","CREATE TRIGGER unexpected_policy_trigger AFTER INSERT ON parser_execution_writer_policy_v280 BEGIN SELECT 1; END"],
+ ["altered challenge table","ALTER TABLE parser_execution_challenges_v280 ADD COLUMN extra TEXT"],
+ ["altered policy table","ALTER TABLE parser_execution_writer_policy_v280 ADD COLUMN extra TEXT"]
+];
+for(const [name,sql] of schemaMutations){
+ test("protected schema denies "+name+" across all writer methods",t=>{
+  const f=fixture(t),r=f.issue(),before=checkpoint(f);
+  f.edit(sql);
+  assert.throws(()=>f.issue(),/DENY: protected writer schema mismatch/);
+  assert.throws(()=>f.consume(r),/DENY: protected writer schema mismatch/);
+  assert.throws(()=>f.registry.issueAnchored(f.context,f.pin,before.checkpointDigest),/DENY: protected writer schema mismatch/);
+  assert.throws(()=>anchored(f,r,before.checkpointDigest),/DENY: protected writer schema mismatch/);
+  assert.throws(()=>f.registry.activateAnchoredPolicy(before.checkpointDigest),/DENY: protected writer schema mismatch/);
+  assert.deepEqual(checkpoint(f),before);
+ });
+}
+test("same-name replacement trigger denied even when checkpoint data unchanged",t=>{
+ const f=fixture(t),before=checkpoint(f);
+ f.edit("DROP TRIGGER parser_execution_writer_policy_no_update_v280");
+ f.edit("CREATE TRIGGER parser_execution_writer_policy_no_update_v280 BEFORE UPDATE ON parser_execution_writer_policy_v280 BEGIN SELECT 1; END");
+ assert.throws(()=>f.registry.activateAnchoredPolicy(before.checkpointDigest),/DENY: protected writer schema mismatch/);
+ assert.deepEqual(checkpoint(f),before);
+});
+test("schema guard detects changed trigger after persistent activation",t=>{
+ const f=fixture(t),r=f.issue(),v=f.registry.activateAnchoredPolicy(checkpoint(f).checkpointDigest),before=checkpoint(f);
+ f.edit("DROP TRIGGER parser_execution_writer_policy_no_delete_v280");
+ assert.throws(()=>anchored(f,r,v.nextCheckpointDigest),/DENY: protected writer schema mismatch/);
+ assert.deepEqual(checkpoint(f),before);
+});
+test("unexpected index remains denied after reopening registry",t=>{
+ const f=fixture(t),before=checkpoint(f);
+ f.edit("CREATE INDEX unexpected_reopen_idx ON parser_execution_challenges_v280(expires_ms)");
+ f.registry.close();const h=f.connect();
+ assert.throws(()=>h.issueAnchored(f.context,f.pin,before.checkpointDigest),/DENY: protected writer schema mismatch/);
+ assert.deepEqual(checkpoint(f),before);
+});
+test("unrelated application table does not invalidate protected schema",t=>{
+ const f=fixture(t),before=checkpoint(f);
+ f.edit("CREATE TABLE unrelated_application_data(id INTEGER PRIMARY KEY)");
+ assert.deepEqual(checkpoint(f),before);
+ assert.equal(f.registry.issueAnchored(f.context,f.pin,before.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
