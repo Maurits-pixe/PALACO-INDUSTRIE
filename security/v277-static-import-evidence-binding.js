@@ -1,6 +1,6 @@
 "use strict";
 const {createHash}=require("node:crypto");
-const {audit: auditSource}=require("./v276-constitutional-source-integrity-gate");
+const {auditSnapshot: auditSourceSnapshot}=require("./v276-constitutional-source-integrity-gate");
 const DOMAIN="PALACO-INDUSTRIE/v277/parser-evidence-binding/1";
 function deny(s){throw Error("DENY: "+s);}
 function hash(s){return createHash("sha256").update(s).digest("hex");}
@@ -8,9 +8,9 @@ function exact(x,fields){if(!x||Object.getPrototypeOf(x)!==Object.prototype||Ref
 // Parser reports are supplied evidence, not proof that a trusted parser ran.
 // No source evaluation, parser loading or dependency installation occurs here.
 function audit(root,manifest,sources,manifestPin,reports,reportPin){
- const v=auditSource(root,manifest,sources,manifestPin);
- if(!Array.isArray(reports)||reports.length!==manifest.length)deny("incomplete parser report coverage");
- const modules=new Map(manifest.map(m=>[m.name,m])),seen=new Set(),normalized=[];
+ const verified=auditSourceSnapshot(root,manifest,sources,manifestPin),v=verified.report;
+ if(!Array.isArray(reports)||reports.length!==v.modulesChecked)deny("incomplete parser report coverage");
+ const modules=new Map(verified.manifest.map(m=>[m.name,m])),seen=new Set(),normalized=[];
  for(const r of reports){
  exact(r,["name","sourceDigest","imports","dynamicImports","unsupportedSyntax"]);
  const m=modules.get(r.name);
