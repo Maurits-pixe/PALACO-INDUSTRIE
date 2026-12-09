@@ -16,7 +16,7 @@ function snapshot(x,fields){
 }
 // Host-controlled local database path, clock and witness pin are trust prerequisites.
 // Database rollback, deletion and replacement are outside this local replay boundary.
-function open(path){
+function openInternal(path,strict){
  if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent challenge database required");
  const db=new DatabaseSync(path);
  try{
@@ -27,12 +27,23 @@ function open(path){
  const consumeRow=db.prepare("UPDATE parser_execution_challenges_v280 SET consumed_ms=?,attestation_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
  let closed=false;
  function active(){if(closed)deny("challenge registry closed");}
- function issue(context,witnessPin,ttlMs=60000){
+ function issueInternal(context,witnessPin,ttlMs,checkpointPin){
   active();const c=snapshot(context,FIELDS),pin=hex(witnessPin);
   if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid challenge lifetime");
-  const issued=now(),challenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,challenge});
-  insert.run(challenge,JSON.stringify(expected),pin,issued,issued+ttlMs);
-  return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs});
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   const before=checkpointPin===null?null:inspectTransaction(db);
+   if(before!==null&&before.checkpointDigest!==checkpointPin)deny("transaction checkpoint anchor mismatch");
+   const issued=now(),challenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,challenge});
+   if(insert.run(challenge,JSON.stringify(expected),pin,issued,issued+ttlMs).changes!==1)deny("challenge issuance conflict");
+   const after=before===null?null:inspectTransaction(db);
+   if(after!==null&&(after.rowsChecked!==before.rowsChecked+1||after.consumedChallenges!==before.consumedChallenges))deny("transaction checkpoint transition mismatch");
+   db.exec("COMMIT");
+   return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true,authorization:"DENY",executionAllowed:false,releaseAllowed:false})});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
+ }
+ function issue(context,witnessPin,ttlMs=60000){if(strict)deny("anchored writer required");return issueInternal(context,witnessPin,ttlMs,null);}
+ function issueAnchored(context,witnessPin,expectedCheckpointDigest,ttlMs=60000){return issueInternal(context,witnessPin,ttlMs,hex(expectedCheckpointDigest));
  }
  function consumeInternal(record,publicKeyPem,signature,checkpointPin){
   active();const r=snapshot(record,[...FIELDS,"challenge"]);
@@ -55,11 +66,14 @@ function open(path){
    return Object.freeze({...result,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true}),verdict:"LOCALLY_CONSUMED_SIGNED_EXECUTION_CLAIM_ONLY",localChallengeConsumptionVerified:true,localChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
- function consume(record,publicKeyPem,signature){return consumeInternal(record,publicKeyPem,signature,null);}
+ function consume(record,publicKeyPem,signature){if(strict)deny("anchored writer required");return consumeInternal(record,publicKeyPem,signature,null);}
  // The pin must be independently retained and current; this API cannot authenticate its origin.
  function consumeAnchored(record,publicKeyPem,signature,expectedCheckpointDigest){return consumeInternal(record,publicKeyPem,signature,hex(expectedCheckpointDigest));}
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,consume,consumeAnchored,close});
+ return Object.freeze({issue,issueAnchored,consume,consumeAnchored,close});
  }catch(e){db.close();throw e;}
 }
-module.exports={DOMAIN,open};
+// Strict mode is scoped to this handle, not a database-wide access-control boundary.
+function open(path){return openInternal(path,false);}
+function openStrict(path){return openInternal(path,true);}
+module.exports={DOMAIN,open,openStrict};
