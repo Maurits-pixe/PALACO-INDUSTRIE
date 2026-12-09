@@ -1,6 +1,6 @@
 "use strict";
 const {createHash}=require("node:crypto");
-const {audit: auditSource}=require("./v276-constitutional-source-integrity-gate");
+const {auditSnapshot: auditSourceSnapshot}=require("./v276-constitutional-source-integrity-gate");
 const {DOMAIN: EVIDENCE_DOMAIN}=require("./v277-static-import-evidence-binding");
 const DOMAIN="PALACO-INDUSTRIE/v280/static-ast-import-audit/1";
 function deny(s){throw Error("DENY: "+s);}
@@ -38,15 +38,11 @@ function extract(ast){
  return [...imports].sort();
 }
 function audit(root,manifest,sources,manifestPin,parse){
- const v=auditSource(root,manifest,sources,manifestPin);
+ const verified=auditSourceSnapshot(root,manifest,sources,manifestPin),verifiedSnapshot=verified.report;
  if(typeof parse!=="function")deny("trusted parser adapter unavailable");
- if(sources.length>64||v.sourceBytesChecked>2000000)deny("AST analysis budget exceeded");
- // Capture and revalidate a detached inventory before invoking any parser callback.
- const snapshotManifest=manifest.map(m=>({name:m.name,sha256:m.sha256,dependencies:[...m.dependencies],domain:m.domain}));
- const snapshotSources=sources.map(s=>({name:s.name,source:s.source}));
- const verifiedSnapshot=auditSource(root,snapshotManifest,snapshotSources,manifestPin);
- if(snapshotSources.length>64||verifiedSnapshot.sourceBytesChecked>2000000)deny("AST analysis budget exceeded");
- if(verifiedSnapshot.manifestDigest!==v.manifestDigest||verifiedSnapshot.modulesChecked!==v.modulesChecked||verifiedSnapshot.sourceBytesChecked!==v.sourceBytesChecked)deny("snapshot verification mismatch");
+ if(verifiedSnapshot.modulesChecked>64||verifiedSnapshot.sourceBytesChecked>2000000)deny("AST analysis budget exceeded");
+ // Consume the exact detached inventory verified by v276 without rereading caller objects.
+ const snapshotManifest=verified.manifest,snapshotSources=verified.sources;
  const rows=[],map=new Map(snapshotManifest.map(m=>[m.name,m]));
  for(const s of snapshotSources){const ast=parse(s.source,{...CONFIGURATION}),imports=extract(ast);if(JSON.stringify(imports)!==JSON.stringify([...map.get(s.name).dependencies].sort()))deny("AST import mismatch");rows.push([s.name,imports]);}
  rows.sort((a,b)=>a[0]<b[0]?-1:1);
