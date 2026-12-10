@@ -1,0 +1,58 @@
+"use strict";
+const {DatabaseSync}=require("node:sqlite");
+const {randomBytes}=require("node:crypto");
+const {audit:verifyRecovery}=require("./v280-parser-recovery-attestation");
+const DOMAIN="PALACO-INDUSTRIE/v280/parser-recovery-challenge-registry/1";
+const FIELDS=Object.freeze(["registryDigest","checkpointDigest","historyHeadDigest"]);
+const now=Date.now.bind(Date);
+function deny(s){throw Error("DENY: "+s);}
+function hex(x){if(typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x))deny("invalid recovery registry digest");return x;}
+function snapshot(x,fields){
+ if(!x||Object.getPrototypeOf(x)!==Object.prototype||Reflect.ownKeys(x).length!==fields.length)deny("invalid recovery registry record");
+ const out={};for(const k of fields){const d=Object.getOwnPropertyDescriptor(x,k);if(!d||!d.enumerable||!("value" in d))deny("invalid recovery registry record");out[k]=hex(d.value);}return Object.freeze(out);
+}
+// Separate host-controlled local ledger. Its path, clock and externally supplied
+// witness pins are trust prerequisites. No protection from database replacement,
+// rollback, privileged SQL access or independent external publication is claimed.
+function open(path){
+ if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent recovery database required");
+ const db=new DatabaseSync(path);
+ try{
+ db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+ db.exec("CREATE TABLE IF NOT EXISTS parser_recovery_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, first_pin TEXT NOT NULL, second_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, claim_digest TEXT, CHECK(first_pin<>second_pin), CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(claim_digest IS NULL))) STRICT");
+ const insert=db.prepare("INSERT INTO parser_recovery_challenges_v280(challenge,expected,first_pin,second_pin,issued_ms,expires_ms) VALUES(?,?,?,?,?,?)");
+ const select=db.prepare("SELECT expected,first_pin,second_pin,issued_ms,expires_ms,consumed_ms FROM parser_recovery_challenges_v280 WHERE challenge=?");
+ const consumeRow=db.prepare("UPDATE parser_recovery_challenges_v280 SET consumed_ms=?,claim_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
+ let closed=false;
+ function active(){if(closed)deny("recovery registry closed");}
+ function issue(context,firstPin,secondPin,ttlMs=60000){
+  active();const c=snapshot(context,FIELDS),a=hex(firstPin),b=hex(secondPin);
+  if(a===b)deny("distinct recovery pins required");
+  if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid recovery challenge lifetime");
+  const issued=now(),recoveryChallenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,recoveryChallenge});
+  if(insert.run(recoveryChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("recovery challenge issuance conflict");
+  return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ }
+ function consume(record,witnesses){
+  active();const r=snapshot(record,[...FIELDS,"recoveryChallenge"]);
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   const row=select.get(r.recoveryChallenge),start=now();
+   if(!row)deny("unknown recovery challenge");
+   if(row.consumed_ms!==null)deny("recovery challenge already consumed");
+   if(!Number.isSafeInteger(row.issued_ms)||!Number.isSafeInteger(row.expires_ms)||row.issued_ms<0||row.expires_ms<=row.issued_ms||row.expires_ms-row.issued_ms>300000||start<row.issued_ms||start>=row.expires_ms)deny("recovery challenge outside validity window");
+   if(typeof row.expected!=="string"||row.expected.length>4096)deny("invalid stored recovery context");
+   const expected=snapshot(JSON.parse(row.expected),[...FIELDS,"recoveryChallenge"]);
+   if(expected.recoveryChallenge!==r.recoveryChallenge)deny("recovery registry binding mismatch");
+   const result=verifyRecovery(expected,r,hex(row.first_pin),hex(row.second_pin),witnesses),end=now();
+   if(end<start||end>=row.expires_ms)deny("recovery challenge outside validity window");
+   if(consumeRow.run(end,result.claimDigest,r.recoveryChallenge,end,end).changes!==1)deny("recovery challenge consumption conflict");
+   db.exec("COMMIT");
+   return Object.freeze({...result,verdict:"LOCALLY_CONSUMED_DUAL_SIGNED_RECOVERY_CLAIM_ONLY",localRecoveryChallengeConsumptionVerified:true,localRecoveryChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,recoveryExecutionAllowed:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
+ }
+ function close(){if(!closed){db.close();closed=true;}}
+ return Object.freeze({issue,consume,close});
+ }catch(e){db.close();throw e;}
+}
+module.exports={DOMAIN,open};
