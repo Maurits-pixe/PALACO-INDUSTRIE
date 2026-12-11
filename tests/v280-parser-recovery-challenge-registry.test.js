@@ -102,3 +102,32 @@ test("two processes racing one recovery challenge have one committed winner",{ti
  assert.match(outcomes.find(x=>!x.ok).error,/DENY: recovery challenge already consumed/);
  assert.deepEqual(await Promise.all([a.exit,b.exit]),[[0,null],[0,null]]);
 });
+
+function crashWorker(t,code,data){
+ const p=spawn(process.execPath,["-e",code],{stdio:["ignore","ignore","inherit","ipc"],env:{...process.env,PALACO_INPUT:JSON.stringify(data)}});
+ t.after(()=>{if(p.exitCode===null&&p.signalCode===null)p.kill("SIGKILL");});
+ return {p,message:once(p,"message").then(args=>args[0]),exit:once(p,"exit")};
+}
+test("process killed before SQLite commit leaves recovery challenge consumable",{timeout:30000},async t=>{
+ const f=fixture(t),r=f.issue(),digest=hash(payload(r));
+ const code=`
+ const {DatabaseSync}=require("node:sqlite"),d=JSON.parse(process.env.PALACO_INPUT),db=new DatabaseSync(d.file);
+ db.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; BEGIN IMMEDIATE");
+ const changes=db.prepare("UPDATE parser_recovery_challenges_v280 SET consumed_ms=?,claim_digest=? WHERE challenge=? AND consumed_ms IS NULL").run(Date.now(),d.digest,d.challenge).changes;
+ process.send({changes});setInterval(()=>{},1000);
+ `;
+ const w=crashWorker(t,code,{file:f.file,digest,challenge:r.recoveryChallenge});
+ assert.deepEqual(await w.message,{changes:1});w.p.kill("SIGKILL");assert.deepEqual(await w.exit,[null,"SIGKILL"]);
+ f.h.close();const h=f.connect();assert.equal(h.consume(r,f.sign(r)).claimDigest,digest);
+});
+test("process killed after actual recovery consumption commit cannot replay",{timeout:30000},async t=>{
+ const f=fixture(t),r=f.issue(),witnesses=f.sign(r),digest=hash(payload(r));
+ const code=`
+ const d=JSON.parse(process.env.PALACO_INPUT),h=require(d.module).open(d.file);
+ const result=h.consume(d.record,d.witnesses);
+ process.send({digest:result.claimDigest});setInterval(()=>{},1000);
+ `;
+ const w=crashWorker(t,code,{module:require.resolve("../security/v280-parser-recovery-challenge-registry"),file:f.file,record:r,witnesses});
+ assert.deepEqual(await w.message,{digest});w.p.kill("SIGKILL");assert.deepEqual(await w.exit,[null,"SIGKILL"]);
+ f.h.close();assert.throws(()=>f.connect().consume(r,witnesses),/DENY: recovery challenge already consumed/);
+});
