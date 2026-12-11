@@ -21,6 +21,16 @@ function openInternal(path,strict){
  try{
  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
  db.exec("CREATE TABLE IF NOT EXISTS parser_recovery_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, first_pin TEXT NOT NULL, second_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, claim_digest TEXT, CHECK(first_pin<>second_pin), CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(claim_digest IS NULL))) STRICT");
+ db.exec("CREATE TABLE IF NOT EXISTS parser_recovery_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT");
+ db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_update_v280 BEFORE UPDATE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
+ db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_delete_v280 BEFORE DELETE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
+ db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_replace_v280 BEFORE INSERT ON parser_recovery_writer_policy_v280 WHEN EXISTS(SELECT 1 FROM parser_recovery_writer_policy_v280) BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
+ const policyRead=db.prepare("SELECT activation_checkpoint FROM main.parser_recovery_writer_policy_v280 WHERE id=1");
+ const policyInsert=db.prepare("INSERT INTO main.parser_recovery_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)");
+ function enforcePolicy(checkpointPin){
+  const policy=policyRead.get();
+  if(policy){hex(policy.activation_checkpoint);if(checkpointPin===null)deny("persistent anchored recovery writer required");}
+ }
  const insert=db.prepare("INSERT INTO parser_recovery_challenges_v280(challenge,expected,first_pin,second_pin,issued_ms,expires_ms) VALUES(?,?,?,?,?,?)");
  const select=db.prepare("SELECT expected,first_pin,second_pin,issued_ms,expires_ms,consumed_ms FROM parser_recovery_challenges_v280 WHERE challenge=?");
  const consumeRow=db.prepare("UPDATE parser_recovery_challenges_v280 SET consumed_ms=?,claim_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
@@ -32,6 +42,7 @@ function openInternal(path,strict){
   if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid recovery challenge lifetime");
   db.exec("BEGIN IMMEDIATE");
   try{
+   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("recovery transaction checkpoint anchor mismatch");
    const issued=now(),recoveryChallenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,recoveryChallenge});
@@ -48,6 +59,7 @@ function openInternal(path,strict){
   active();const r=snapshot(record,[...FIELDS,"recoveryChallenge"]);
   db.exec("BEGIN IMMEDIATE");
   try{
+   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("recovery transaction checkpoint anchor mismatch");
    const row=select.get(r.recoveryChallenge),start=now();
@@ -69,11 +81,24 @@ function openInternal(path,strict){
  function consume(record,witnesses){if(strict)deny("anchored recovery writer required");return consumeInternal(record,witnesses,null); }
  // The caller must retain and authenticate the current checkpoint independently.
  function consumeAnchored(record,witnesses,expectedCheckpointDigest){return consumeInternal(record,witnesses,hex(expectedCheckpointDigest));}
+ function activateAnchoredPolicy(expectedCheckpointDigest){
+  active();const pin=hex(expectedCheckpointDigest);
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   if(policyRead.get())deny("persistent recovery writer policy already active");
+   const before=inspectTransaction(db);
+   if(before.checkpointDigest!==pin)deny("recovery transaction checkpoint anchor mismatch");
+   if(policyInsert.run(pin).changes!==1)deny("recovery writer policy activation conflict");
+   db.exec("COMMIT");
+   return Object.freeze({persistentAnchoredWriterRequired:true,activationCheckpointDigest:pin,externalAnchorIndependentlyAuthenticated:false,databaseRollbackProtectionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
+ }
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,issueAnchored,consume,consumeAnchored,close});
+ return Object.freeze({issue,issueAnchored,consume,consumeAnchored,activateAnchoredPolicy,close});
  }catch(e){db.close();throw e;}
 }
-// Strict mode is handle-scoped, not a database-wide access-control boundary.
+// Strict mode is handle-scoped; activated persistent policy is checked by every updated writer.
+// Privileged SQL, old binaries and database replacement remain outside this boundary.
 function open(path){return openInternal(path,false);}
 function openStrict(path){return openInternal(path,true);}
 module.exports={DOMAIN,open,openStrict};
