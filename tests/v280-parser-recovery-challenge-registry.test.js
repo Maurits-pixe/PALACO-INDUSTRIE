@@ -246,3 +246,77 @@ test("two strict recovery processes issuing from one checkpoint have one winner"
  assert.equal(after.rowsChecked,before.rowsChecked+1);assert.equal(after.consumedChallenges,before.consumedChallenges);
  assert.deepEqual(await Promise.all([x.exit,y.exit]),[[0,null],[0,null]]);
 });
+
+test("persistent recovery policy activation binds current checkpoint and preserves denial",t=>{
+ const f=fixture(t),before=state(f),v=f.h.activateAnchoredPolicy(before.checkpointDigest);
+ assert.equal(v.persistentAnchoredWriterRequired,true);assert.equal(v.activationCheckpointDigest,before.checkpointDigest);
+ assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
+ assert.equal(v.externalAnchorIndependentlyAuthenticated,false);assert.equal(v.databaseRollbackProtectionVerified,false);assert.ok(Object.isFrozen(v));
+});
+test("stale recovery policy activation leaves legacy writing available",t=>{
+ const f=fixture(t),before=state(f);f.issue();
+ assert.throws(()=>f.h.activateAnchoredPolicy(before.checkpointDigest),/DENY: recovery transaction checkpoint anchor mismatch/);
+ assert.doesNotThrow(()=>f.issue());
+});
+test("malformed recovery policy activation pin denied without activating",t=>{
+ const f=fixture(t);assert.throws(()=>f.h.activateAnchoredPolicy("INVALID"),/DENY: invalid recovery registry digest/);
+ assert.doesNotThrow(()=>f.issue());
+});
+test("activation blocks unanchored writes on previously opened recovery handles",t=>{
+ const f=fixture(t),r=f.issue(),old=f.connect();f.h.activateAnchoredPolicy(state(f).checkpointDigest);
+ for(const h of [old,f.h]){
+  assert.throws(()=>h.issue(f.context,...f.pins),/DENY: persistent anchored recovery writer required/);
+  assert.throws(()=>h.consume(r,f.sign(r)),/DENY: persistent anchored recovery writer required/);
+ }
+ assert.equal(old.consumeAnchored(r,f.sign(r),state(f).checkpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("persistent recovery policy survives reopen and permits anchored writes",t=>{
+ const f=fixture(t);f.h.activateAnchoredPolicy(state(f).checkpointDigest);f.h.close();const h=f.connect();
+ assert.throws(()=>h.issue(f.context,...f.pins),/DENY: persistent anchored recovery writer required/);
+ const a=h.issueAnchored(f.context,...f.pins,state(f).checkpointDigest,300000);
+ assert.throws(()=>h.consume(a.expected,f.sign(a.expected)),/DENY: persistent anchored recovery writer required/);
+ assert.equal(h.consumeAnchored(a.expected,f.sign(a.expected),a.nextCheckpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("second persistent recovery policy activation denied",t=>{
+ const f=fixture(t),pin=state(f).checkpointDigest;f.h.activateAnchoredPolicy(pin);
+ assert.throws(()=>f.connect().activateAnchoredPolicy(pin),/DENY: persistent recovery writer policy already active/);
+});
+for(const [kind,sql] of [
+ ["UPDATE","UPDATE parser_recovery_writer_policy_v280 SET activation_checkpoint=? WHERE id=1"],
+ ["DELETE","DELETE FROM parser_recovery_writer_policy_v280 WHERE activation_checkpoint=?"],
+ ["REPLACE","INSERT OR REPLACE INTO parser_recovery_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)"],
+ ["UPSERT","INSERT INTO parser_recovery_writer_policy_v280(id,activation_checkpoint) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET activation_checkpoint=excluded.activation_checkpoint"]
+]){
+ test("persistent recovery policy rejects ordinary "+kind,t=>{
+  const f=fixture(t),pin=state(f).checkpointDigest;f.h.activateAnchoredPolicy(pin);
+  assert.throws(()=>f.edit(sql,pin),/DENY: immutable recovery writer policy/);
+  assert.throws(()=>f.issue(),/DENY: persistent anchored recovery writer required/);
+ });
+}
+test("two processes activating persistent recovery policy have one winner",{timeout:30000},async t=>{
+ const f=fixture(t),pin=state(f).checkpointDigest,data={module:require.resolve("../security/v280-parser-recovery-challenge-registry"),file:f.file,pin};
+ const code=`
+ const d=JSON.parse(process.env.PALACO_INPUT),h=require(d.module).open(d.file);
+ process.once("message",()=>{let result;try{result={ok:true,pin:h.activateAnchoredPolicy(d.pin).activationCheckpointDigest};}catch(e){result={ok:false,error:e.message};}h.close();process.send(result,()=>process.disconnect());});
+ process.send({ready:true});
+ `;
+ function child(){const p=spawn(process.execPath,["-e",code],{stdio:["ignore","ignore","inherit","ipc"],env:{...process.env,PALACO_INPUT:JSON.stringify(data)}});t.after(()=>{if(p.exitCode===null&&p.signalCode===null)p.kill("SIGKILL");});return {p,ready:once(p,"message").then(x=>x[0]),exit:once(p,"exit")};}
+ const x=child(),y=child();assert.deepEqual(await Promise.all([x.ready,y.ready]),[{ready:true},{ready:true}]);
+ const pending=Promise.all([once(x.p,"message"),once(y.p,"message")]);x.p.send("go");y.p.send("go");
+ const outcomes=(await pending).map(z=>z[0]);assert.equal(outcomes.filter(z=>z.ok).length,1);assert.equal(outcomes.find(z=>z.ok).pin,pin);
+ assert.match(outcomes.find(z=>!z.ok).error,/DENY: persistent recovery writer policy already active/);
+ assert.deepEqual(await Promise.all([x.exit,y.exit]),[[0,null],[0,null]]);
+ assert.throws(()=>f.issue(),/DENY: persistent anchored recovery writer required/);
+});
+test("preactivation recovery process observes persistent policy on next write",{timeout:30000},async t=>{
+ const f=fixture(t),data={module:require.resolve("../security/v280-parser-recovery-challenge-registry"),file:f.file,context:f.context,pins:f.pins};
+ const code=`
+ const d=JSON.parse(process.env.PALACO_INPUT),h=require(d.module).open(d.file);
+ process.once("message",()=>{let result;try{h.issue(d.context,...d.pins);result={ok:true};}catch(e){result={ok:false,error:e.message};}h.close();process.send(result,()=>process.disconnect());});
+ process.send({ready:true});
+ `;
+ const w=crashWorker(t,code,data);assert.deepEqual(await w.message,{ready:true});
+ f.h.activateAnchoredPolicy(state(f).checkpointDigest);const pending=once(w.p,"message");w.p.send("go");const [v]=await pending;
+ assert.equal(v.ok,false);assert.match(v.error,/DENY: persistent anchored recovery writer required/);
+ assert.deepEqual(await w.exit,[0,null]);assert.equal(state(f).rowsChecked,0);
+});
