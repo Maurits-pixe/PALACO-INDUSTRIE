@@ -15,7 +15,7 @@ function snapshot(x,fields){
 // Separate host-controlled local ledger. Its path, clock and externally supplied
 // witness pins are trust prerequisites. No protection from database replacement,
 // rollback, privileged SQL access or independent external publication is claimed.
-function open(path){
+function openInternal(path,strict){
  if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent recovery database required");
  const db=new DatabaseSync(path);
  try{
@@ -26,14 +26,24 @@ function open(path){
  const consumeRow=db.prepare("UPDATE parser_recovery_challenges_v280 SET consumed_ms=?,claim_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
  let closed=false;
  function active(){if(closed)deny("recovery registry closed");}
- function issue(context,firstPin,secondPin,ttlMs=60000){
+ function issueInternal(context,firstPin,secondPin,ttlMs,checkpointPin){
   active();const c=snapshot(context,FIELDS),a=hex(firstPin),b=hex(secondPin);
   if(a===b)deny("distinct recovery pins required");
   if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid recovery challenge lifetime");
-  const issued=now(),recoveryChallenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,recoveryChallenge});
-  if(insert.run(recoveryChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("recovery challenge issuance conflict");
-  return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   const before=checkpointPin===null?null:inspectTransaction(db);
+   if(before!==null&&before.checkpointDigest!==checkpointPin)deny("recovery transaction checkpoint anchor mismatch");
+   const issued=now(),recoveryChallenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,recoveryChallenge});
+   if(insert.run(recoveryChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("recovery challenge issuance conflict");
+   const after=before===null?null:inspectTransaction(db);
+   if(after!==null&&(after.rowsChecked!==before.rowsChecked+1||after.consumedChallenges!==before.consumedChallenges||after.checkpointDigest===before.checkpointDigest))deny("recovery transaction checkpoint transition mismatch");
+   db.exec("COMMIT");
+   return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true}),authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
+ function issue(context,firstPin,secondPin,ttlMs=60000){if(strict)deny("anchored recovery writer required");return issueInternal(context,firstPin,secondPin,ttlMs,null);}
+ function issueAnchored(context,firstPin,secondPin,expectedCheckpointDigest,ttlMs=60000){return issueInternal(context,firstPin,secondPin,ttlMs,hex(expectedCheckpointDigest));}
  function consumeInternal(record,witnesses,checkpointPin){
   active();const r=snapshot(record,[...FIELDS,"recoveryChallenge"]);
   db.exec("BEGIN IMMEDIATE");
@@ -56,11 +66,14 @@ function open(path){
    return Object.freeze({...result,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true}),verdict:"LOCALLY_CONSUMED_DUAL_SIGNED_RECOVERY_CLAIM_ONLY",localRecoveryChallengeConsumptionVerified:true,localRecoveryChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,recoveryExecutionAllowed:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
- function consume(record,witnesses){return consumeInternal(record,witnesses,null);}
+ function consume(record,witnesses){if(strict)deny("anchored recovery writer required");return consumeInternal(record,witnesses,null); }
  // The caller must retain and authenticate the current checkpoint independently.
  function consumeAnchored(record,witnesses,expectedCheckpointDigest){return consumeInternal(record,witnesses,hex(expectedCheckpointDigest));}
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,consume,consumeAnchored,close});
+ return Object.freeze({issue,issueAnchored,consume,consumeAnchored,close});
  }catch(e){db.close();throw e;}
 }
-module.exports={DOMAIN,open};
+// Strict mode is handle-scoped, not a database-wide access-control boundary.
+function open(path){return openInternal(path,false);}
+function openStrict(path){return openInternal(path,true);}
+module.exports={DOMAIN,open,openStrict};
