@@ -2,6 +2,7 @@
 const {DatabaseSync}=require("node:sqlite");
 const {randomBytes}=require("node:crypto");
 const {audit:verifyRecovery}=require("./v280-parser-recovery-attestation");
+const {inspectTransaction}=require("./v280-parser-recovery-challenge-checkpoint");
 const DOMAIN="PALACO-INDUSTRIE/v280/parser-recovery-challenge-registry/1";
 const FIELDS=Object.freeze(["registryDigest","checkpointDigest","historyHeadDigest"]);
 const now=Date.now.bind(Date);
@@ -33,10 +34,12 @@ function open(path){
   if(insert.run(recoveryChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("recovery challenge issuance conflict");
   return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
  }
- function consume(record,witnesses){
+ function consumeInternal(record,witnesses,checkpointPin){
   active();const r=snapshot(record,[...FIELDS,"recoveryChallenge"]);
   db.exec("BEGIN IMMEDIATE");
   try{
+   const before=checkpointPin===null?null:inspectTransaction(db);
+   if(before!==null&&before.checkpointDigest!==checkpointPin)deny("recovery transaction checkpoint anchor mismatch");
    const row=select.get(r.recoveryChallenge),start=now();
    if(!row)deny("unknown recovery challenge");
    if(row.consumed_ms!==null)deny("recovery challenge already consumed");
@@ -47,12 +50,17 @@ function open(path){
    const result=verifyRecovery(expected,r,hex(row.first_pin),hex(row.second_pin),witnesses),end=now();
    if(end<start||end>=row.expires_ms)deny("recovery challenge outside validity window");
    if(consumeRow.run(end,result.claimDigest,r.recoveryChallenge,end,end).changes!==1)deny("recovery challenge consumption conflict");
+   const after=before===null?null:inspectTransaction(db);
+   if(after!==null&&(after.rowsChecked!==before.rowsChecked||after.consumedChallenges!==before.consumedChallenges+1||after.checkpointDigest===before.checkpointDigest))deny("recovery transaction checkpoint transition mismatch");
    db.exec("COMMIT");
-   return Object.freeze({...result,verdict:"LOCALLY_CONSUMED_DUAL_SIGNED_RECOVERY_CLAIM_ONLY",localRecoveryChallengeConsumptionVerified:true,localRecoveryChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,recoveryExecutionAllowed:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+   return Object.freeze({...result,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true}),verdict:"LOCALLY_CONSUMED_DUAL_SIGNED_RECOVERY_CLAIM_ONLY",localRecoveryChallengeConsumptionVerified:true,localRecoveryChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,recoveryExecutionAllowed:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
+ function consume(record,witnesses){return consumeInternal(record,witnesses,null);}
+ // The caller must retain and authenticate the current checkpoint independently.
+ function consumeAnchored(record,witnesses,expectedCheckpointDigest){return consumeInternal(record,witnesses,hex(expectedCheckpointDigest));}
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,consume,close});
+ return Object.freeze({issue,consume,consumeAnchored,close});
  }catch(e){db.close();throw e;}
 }
 module.exports={DOMAIN,open};
