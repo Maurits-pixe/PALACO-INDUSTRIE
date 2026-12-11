@@ -131,3 +131,60 @@ test("process killed after actual recovery consumption commit cannot replay",{ti
  assert.deepEqual(await w.message,{digest});w.p.kill("SIGKILL");assert.deepEqual(await w.exit,[null,"SIGKILL"]);
  f.h.close();assert.throws(()=>f.connect().consume(r,witnesses),/DENY: recovery challenge already consumed/);
 });
+
+const {inspect:inspectRecoveryCheckpoint}=require("../security/v280-parser-recovery-challenge-checkpoint");
+const state=f=>inspectRecoveryCheckpoint(f.file);
+test("anchored recovery consumption binds independently inspected pre and post checkpoints",t=>{
+ const f=fixture(t),r=f.issue(),before=state(f),v=f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest),after=state(f);
+ assert.equal(v.previousCheckpointDigest,before.checkpointDigest);assert.equal(v.nextCheckpointDigest,after.checkpointDigest);
+ assert.equal(v.transactionCheckpointBindingVerified,true);assert.notEqual(after.checkpointDigest,before.checkpointDigest);
+ assert.equal(after.rowsChecked,before.rowsChecked);assert.equal(after.consumedChallenges,before.consumedChallenges+1);
+ assert.equal(v.authorization,"DENY");assert.equal(v.executionAllowed,false);assert.equal(v.releaseAllowed,false);
+});
+test("anchored recovery denies stale pin after another issuance",t=>{
+ const f=fixture(t),r=f.issue(),pin=state(f).checkpointDigest;f.issue();const before=state(f);
+ assert.throws(()=>f.h.consumeAnchored(r,f.sign(r),pin),/DENY: recovery transaction checkpoint anchor mismatch/);
+ assert.deepEqual(state(f),before);assert.equal(f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("anchored recovery denies stale pin after another consumption",t=>{
+ const f=fixture(t),a=f.issue(),b=f.issue(),pin=state(f).checkpointDigest,other=f.connect();
+ const v=other.consumeAnchored(a,f.sign(a),pin),before=state(f);
+ assert.throws(()=>f.h.consumeAnchored(b,f.sign(b),pin),/DENY: recovery transaction checkpoint anchor mismatch/);
+ assert.deepEqual(state(f),before);assert.equal(f.h.consumeAnchored(b,f.sign(b),v.nextCheckpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("anchored recovery signature failure rolls back checkpoint state",t=>{
+ const f=fixture(t),r=f.issue(),before=state(f),w=f.sign(r),b=Buffer.from(w[1].signature,"base64");b[0]^=1;w[1].signature=b.toString("base64");
+ assert.throws(()=>f.h.consumeAnchored(r,w,before.checkpointDigest),/DENY: recovery signature mismatch/);
+ assert.deepEqual(state(f),before);assert.equal(f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("malformed anchored recovery pin denied without consumption",t=>{
+ const f=fixture(t),r=f.issue(),before=state(f);
+ for(const pin of [null,undefined,"BAD","A".repeat(64)])assert.throws(()=>f.h.consumeAnchored(r,f.sign(r),pin),/DENY: invalid recovery registry digest/);
+ assert.deepEqual(state(f),before);
+});
+test("anchored recovery checkpoint continuity survives registry reopen",t=>{
+ const f=fixture(t),r=f.issue(),before=state(f),v=f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest);f.h.close();
+ const h=f.connect();assert.equal(state(f).checkpointDigest,v.nextCheckpointDigest);
+ assert.throws(()=>h.consumeAnchored(r,f.sign(r),before.checkpointDigest),/DENY: recovery transaction checkpoint anchor mismatch/);
+ assert.throws(()=>h.consumeAnchored(r,f.sign(r),v.nextCheckpointDigest),/DENY: recovery challenge already consumed/);
+});
+test("legacy recovery consumption does not claim checkpoint binding",t=>{
+ const f=fixture(t),r=f.issue(),v=f.h.consume(r,f.sign(r));
+ for(const k of ["previousCheckpointDigest","nextCheckpointDigest","transactionCheckpointBindingVerified"])assert.equal(Object.hasOwn(v,k),false);
+});
+test("two processes consuming distinct challenges against one checkpoint have one winner",{timeout:30000},async t=>{
+ const f=fixture(t),a=f.issue(),b=f.issue(),before=state(f),module=require.resolve("../security/v280-parser-recovery-challenge-registry");
+ const code=`
+ const d=JSON.parse(process.env.PALACO_INPUT),h=require(d.module).open(d.file);
+ process.once("message",()=>{let result;try{const v=h.consumeAnchored(d.record,d.witnesses,d.pin);result={ok:true,previous:v.previousCheckpointDigest,next:v.nextCheckpointDigest};}catch(e){result={ok:false,error:e.message};}h.close();process.send(result,()=>process.disconnect());});
+ process.send({ready:true});
+ `;
+ function child(record){const p=spawn(process.execPath,["-e",code],{stdio:["ignore","ignore","inherit","ipc"],env:{...process.env,PALACO_INPUT:JSON.stringify({module,file:f.file,record,witnesses:f.sign(record),pin:before.checkpointDigest})}});t.after(()=>{if(p.exitCode===null&&p.signalCode===null)p.kill("SIGKILL");});return {p,ready:once(p,"message").then(x=>x[0]),exit:once(p,"exit")};}
+ const x=child(a),y=child(b);assert.deepEqual(await Promise.all([x.ready,y.ready]),[{ready:true},{ready:true}]);
+ const pending=Promise.all([once(x.p,"message"),once(y.p,"message")]);x.p.send("go");y.p.send("go");
+ const outcomes=(await pending).map(z=>z[0]),after=state(f);assert.equal(outcomes.filter(z=>z.ok).length,1);
+ const winner=outcomes.find(z=>z.ok);assert.equal(winner.previous,before.checkpointDigest);assert.equal(winner.next,after.checkpointDigest);
+ assert.match(outcomes.find(z=>!z.ok).error,/DENY: recovery transaction checkpoint anchor mismatch/);
+ assert.equal(after.consumedChallenges,before.consumedChallenges+1);assert.equal(after.rowsChecked,before.rowsChecked);
+ assert.deepEqual(await Promise.all([x.exit,y.exit]),[[0,null],[0,null]]);
+});
