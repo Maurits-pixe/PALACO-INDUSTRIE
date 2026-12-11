@@ -96,7 +96,7 @@ test("two processes racing one recovery challenge have one committed winner",{ti
  process.send({ready:true});
  `;
  function child(){const p=spawn(process.execPath,["-e",code],{stdio:["ignore","ignore","inherit","ipc"],env:{...process.env,PALACO_INPUT:JSON.stringify(data)}});t.after(()=>{if(p.exitCode===null&&p.signalCode===null)p.kill("SIGKILL");});return {p,ready:once(p,"message"),exit:once(p,"exit")};}
- const a=child(),b=child();assert.deepEqual(await Promise.all([a.ready,b.ready]),[[{ready:true}],[{ready:true}]]);
+ const a=child(),b=child();assert.deepEqual((await Promise.all([a.ready,b.ready])).map(args=>args[0]),[{ready:true},{ready:true}]);
  const result=Promise.all([once(a.p,"message"),once(b.p,"message")]);a.p.send("go");b.p.send("go");
  const outcomes=(await result).map(x=>x[0]);assert.equal(outcomes.filter(x=>x.ok).length,1);assert.equal(outcomes.find(x=>x.ok).digest,hash(payload(r)));
  assert.match(outcomes.find(x=>!x.ok).error,/DENY: recovery challenge already consumed/);
