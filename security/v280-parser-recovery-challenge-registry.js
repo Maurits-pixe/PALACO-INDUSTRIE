@@ -89,8 +89,10 @@ function openInternal(path,strict){
    const before=inspectTransaction(db);
    if(before.checkpointDigest!==pin)deny("recovery transaction checkpoint anchor mismatch");
    if(policyInsert.run(pin).changes!==1)deny("recovery writer policy activation conflict");
+   const after=inspectTransaction(db);
+   if(after.persistentAnchoredWriterRequired!==true||after.activationCheckpointDigest!==pin||after.rowsChecked!==before.rowsChecked||after.consumedChallenges!==before.consumedChallenges||after.checkpointDigest===before.checkpointDigest)deny("recovery writer policy checkpoint transition mismatch");
    db.exec("COMMIT");
-   return Object.freeze({persistentAnchoredWriterRequired:true,activationCheckpointDigest:pin,externalAnchorIndependentlyAuthenticated:false,databaseRollbackProtectionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+   return Object.freeze({persistentAnchoredWriterRequired:true,activationCheckpointDigest:pin,previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true,externalAnchorIndependentlyAuthenticated:false,databaseRollbackProtectionVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
  function close(){if(!closed){db.close();closed=true;}}
