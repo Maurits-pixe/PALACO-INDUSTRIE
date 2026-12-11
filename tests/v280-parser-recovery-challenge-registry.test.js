@@ -320,3 +320,52 @@ test("preactivation recovery process observes persistent policy on next write",{
  assert.equal(v.ok,false);assert.match(v.error,/DENY: persistent anchored recovery writer required/);
  assert.deepEqual(await w.exit,[0,null]);assert.equal(state(f).rowsChecked,0);
 });
+
+const {DOMAIN:RECOVERY_CHECKPOINT_DOMAIN,audit:auditRecoveryCheckpoint}=require("../security/v280-parser-recovery-challenge-checkpoint");
+test("active recovery policy uses independently calculated domain separated checkpoint",t=>{
+ const f=fixture(t);f.issue();const before=state(f),v=f.h.activateAnchoredPolicy(before.checkpointDigest),after=state(f);
+ const expected=hash(JSON.stringify([RECOVERY_CHECKPOINT_DOMAIN,"ACTIVE_WRITER_POLICY/1",before.checkpointDigest,before.checkpointDigest]));
+ assert.equal(after.checkpointDigest,expected);assert.equal(v.previousCheckpointDigest,before.checkpointDigest);assert.equal(v.nextCheckpointDigest,expected);
+ assert.equal(v.transactionCheckpointBindingVerified,true);assert.equal(after.persistentAnchoredWriterRequired,true);assert.equal(after.activationCheckpointDigest,before.checkpointDigest);
+ assert.equal(after.rowsChecked,before.rowsChecked);assert.equal(after.consumedChallenges,before.consumedChallenges);
+ assert.notEqual(expected,before.checkpointDigest);
+});
+test("preactivation checkpoint denied for both anchored writer methods",t=>{
+ const f=fixture(t),r=f.issue(),before=state(f);f.h.activateAnchoredPolicy(before.checkpointDigest);const current=state(f);
+ assert.throws(()=>f.h.issueAnchored(f.context,...f.pins,before.checkpointDigest),/DENY: recovery transaction checkpoint anchor mismatch/);
+ assert.throws(()=>f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest),/DENY: recovery transaction checkpoint anchor mismatch/);
+ assert.deepEqual(state(f),current);
+});
+test("removed policy row detected against independently retained active checkpoint",t=>{
+ const f=fixture(t);f.issue();const before=state(f),v=f.h.activateAnchoredPolicy(before.checkpointDigest);
+ f.edit("DROP TRIGGER parser_recovery_policy_no_delete_v280");
+ f.edit("DELETE FROM parser_recovery_writer_policy_v280 WHERE id=1");
+ assert.deepEqual(state(f),before);
+ assert.throws(()=>auditRecoveryCheckpoint(f.file,v.nextCheckpointDigest),/DENY: recovery checkpoint anchor mismatch/);
+});
+test("replaced activation anchor detected against retained active checkpoint",t=>{
+ const f=fixture(t),before=state(f),v=f.h.activateAnchoredPolicy(before.checkpointDigest);
+ f.edit("DROP TRIGGER parser_recovery_policy_no_update_v280");
+ f.edit("UPDATE parser_recovery_writer_policy_v280 SET activation_checkpoint=? WHERE id=1",hash("replacement"));
+ assert.throws(()=>auditRecoveryCheckpoint(f.file,v.nextCheckpointDigest),/DENY: recovery checkpoint anchor mismatch/);
+});
+test("removed policy table detected against retained active checkpoint",t=>{
+ const f=fixture(t),before=state(f),v=f.h.activateAnchoredPolicy(before.checkpointDigest);
+ f.edit("DROP TABLE parser_recovery_writer_policy_v280");
+ assert.deepEqual(state(f),before);
+ assert.throws(()=>auditRecoveryCheckpoint(f.file,v.nextCheckpointDigest),/DENY: recovery checkpoint anchor mismatch/);
+});
+test("malformed active policy anchor rejected by checkpoint inspection",t=>{
+ const f=fixture(t);f.h.activateAnchoredPolicy(state(f).checkpointDigest);
+ f.edit("DROP TRIGGER parser_recovery_policy_no_update_v280");
+ f.edit("UPDATE parser_recovery_writer_policy_v280 SET activation_checkpoint=? WHERE id=1","z".repeat(64));
+ assert.throws(()=>state(f),/DENY: invalid recovery checkpoint digest/);
+});
+test("active policy binding survives subsequent anchored issuance and consumption",t=>{
+ const f=fixture(t),v=f.h.activateAnchoredPolicy(state(f).checkpointDigest);
+ const a=f.h.issueAnchored(f.context,...f.pins,v.nextCheckpointDigest,300000);
+ const b=f.h.consumeAnchored(a.expected,f.sign(a.expected),a.nextCheckpointDigest);
+ const result=auditRecoveryCheckpoint(f.file,b.nextCheckpointDigest);
+ assert.equal(result.persistentAnchoredWriterRequired,true);assert.equal(result.activationCheckpointDigest,v.activationCheckpointDigest);
+ assert.equal(result.exactCheckpointMatch,true);assert.equal(result.authorization,"DENY");assert.equal(result.consumedChallenges,1);
+});
