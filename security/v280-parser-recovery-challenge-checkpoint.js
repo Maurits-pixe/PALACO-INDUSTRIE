@@ -27,8 +27,16 @@ function inspectTransaction(db){
   }else if(r.claim_digest!==null)deny("invalid recovery checkpoint consumption");
   digest=hash(JSON.stringify([DOMAIN,"ROW",digest,challenge,claim,a,b,issued,expires,receipt]));
  }
- const checkpointDigest=hash(JSON.stringify([DOMAIN,"CHECKPOINT",digest,count,consumed]));
- return Object.freeze({checkpointDigest,rowsChecked:count,consumedChallenges:consumed});
+ const stateDigest=hash(JSON.stringify([DOMAIN,"CHECKPOINT",digest,count,consumed]));
+ const policyObject=db.prepare("SELECT type FROM main.sqlite_schema WHERE name='parser_recovery_writer_policy_v280'").get();
+ if(!policyObject)return Object.freeze({checkpointDigest:stateDigest,rowsChecked:count,consumedChallenges:consumed});
+ if(policyObject.type!=="table")deny("invalid recovery writer policy object");
+ const policies=db.prepare("SELECT id,activation_checkpoint FROM main.parser_recovery_writer_policy_v280 LIMIT 2").all();
+ if(policies.length===0)return Object.freeze({checkpointDigest:stateDigest,rowsChecked:count,consumedChallenges:consumed});
+ if(policies.length!==1||policies[0].id!==1)deny("invalid recovery writer policy singleton");
+ const activationCheckpointDigest=hex(policies[0].activation_checkpoint);
+ const checkpointDigest=hash(JSON.stringify([DOMAIN,"ACTIVE_WRITER_POLICY/1",stateDigest,activationCheckpointDigest]));
+ return Object.freeze({checkpointDigest,rowsChecked:count,consumedChallenges:consumed,persistentAnchoredWriterRequired:true,activationCheckpointDigest});
 }
 function inspect(path){
  if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent recovery database required");
