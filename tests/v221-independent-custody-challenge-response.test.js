@@ -1,0 +1,36 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {generateKeyPairSync,sign,createHash}=require("node:crypto");
+const a=require("../security/v217-durable-split-view-incident-register");
+const c=require("../security/v218-independent-incident-checkpoint-attestation");
+const m=require("../security/v220-independent-external-incident-custody");
+const v=require("../security/v221-independent-custody-challenge-response");
+function fixture(){
+ const id="archive",head=a.genesis(id);
+ const keys=ids=>ids.map(id=>({id,...generateKeyPairSync("ed25519")}));
+ const w=keys(["w1","w2"]),k=keys(["c1","c2"]);
+ const pins=ks=>ks.map(x=>({id:x.id,publicKeyPem:x.publicKey.export({type:"spki",format:"pem"}).toString()}));
+ const wp=pins(w),kp=pins(k);
+ const record={domain:c.DOMAIN,archiveId:id,sequence:1,incidentCount:0,incidentHead:head,previousCheckpoint:c.checkpointGenesis(id)};
+ const cp={record,signatures:w.map(x=>({witnessId:x.id,signature:sign(null,c.checkpointPayload(record),x.privateKey).toString("base64")}))};
+ const tip=c.checkpointDigest(cp);
+ const rr={domain:m.DOMAIN,archiveId:id,sequence:1,checkpointDigest:tip,incidentHead:head,incidentCount:0,previousReceipt:m.receiptGenesis(id)};
+ const receipt={record:rr,signatures:k.map(x=>({custodianId:x.id,signature:sign(null,m.receiptPayload(rr),x.privateKey).toString("base64")}))};
+ const artifact=Buffer.from("synthetic archive artifact"),sha=createHash("sha256").update(artifact).digest("hex");
+ const open=(ttl=30000,d=sha,n=artifact.length)=>v.createCustodyChallenge(id,[cp],wp,tip,head,0,[receipt],kp,m.receiptDigest(receipt),[],d,n,ttl);
+ const responses=s=>k.map(x=>({custodianId:x.id,signature:sign(null,v.responsePayload(s.challenge,x.id),x.privateKey).toString("base64"),artifact:Buffer.from(artifact)}));
+ return {open,responses,artifact,sha};
+}
+test("two fresh artifact responses verify without release",()=>{const f=fixture(),s=f.open(),r=s.complete(f.responses(s));assert.equal(r.responsesChecked,2);assert.equal(r.authorization,"DENY");assert.equal(r.actualExternalRetentionVerified,false);assert.equal(r.releaseAllowed,false);});
+test("challenge nonce unique between sessions",()=>{const f=fixture();assert.notEqual(f.open().challenge.nonce,f.open().challenge.nonce);});
+test("successful challenge cannot be replayed",()=>{const f=fixture(),s=f.open(),r=f.responses(s);s.complete(r);assert.throws(()=>s.complete(r),/consumed/);});
+test("failed challenge is consumed",()=>{const f=fixture(),s=f.open();assert.throws(()=>s.complete([]),/two custody/);assert.throws(()=>s.complete(f.responses(s)),/consumed/);});
+test("response from another challenge rejected",()=>{const f=fixture(),s=f.open();assert.throws(()=>s.complete(f.responses(f.open())),/signature mismatch/);});
+test("same-length changed artifact rejected",()=>{const f=fixture(),s=f.open(),r=f.responses(s);r[0].artifact[0]^=1;assert.throws(()=>s.complete(r),/digest mismatch/);});
+test("truncated artifact rejected",()=>{const f=fixture(),s=f.open(),r=f.responses(s);r[0].artifact=r[0].artifact.subarray(1);assert.throws(()=>s.complete(r),/size mismatch/);});
+test("duplicate custodian rejected",()=>{const f=fixture(),s=f.open(),r=f.responses(s);assert.throws(()=>s.complete([r[0],r[0]]),/duplicate custodian/);});
+test("unknown custodian rejected",()=>{const f=fixture(),s=f.open(),r=f.responses(s);r[0].custodianId="unknown";assert.throws(()=>s.complete(r),/untrusted/);});
+test("forged signature rejected",()=>{const f=fixture(),s=f.open(),r=f.responses(s);r[0].signature=Buffer.alloc(64).toString("base64");assert.throws(()=>s.complete(r),/signature mismatch/);});
+test("oversized manifest rejected",()=>{const f=fixture();assert.throws(()=>f.open(30000,f.sha,v.MAX_BYTES+1),/artifact size/);});
+test("excessive lifetime rejected",()=>{const f=fixture();assert.throws(()=>f.open(60001),/lifetime/);});
+test("expired challenge rejected",async()=>{const f=fixture(),s=f.open(1),r=f.responses(s);await new Promise(resolve=>setTimeout(resolve,20));assert.throws(()=>s.complete(r),/expired/);});
