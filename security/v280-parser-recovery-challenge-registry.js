@@ -1,6 +1,7 @@
 "use strict";
 const {DatabaseSync}=require("node:sqlite");
 const {randomBytes}=require("node:crypto");
+const {statSync}=require("node:fs");
 const {audit:verifyRecovery}=require("./v280-parser-recovery-attestation");
 const {inspectTransaction}=require("./v280-parser-recovery-challenge-checkpoint");
 const DOMAIN="PALACO-INDUSTRIE/v280/parser-recovery-challenge-registry/1";
@@ -15,8 +16,9 @@ function snapshot(x,fields){
 // Separate host-controlled local ledger. Its path, clock and externally supplied
 // witness pins are trust prerequisites. No protection from database replacement,
 // rollback, privileged SQL access or independent external publication is claimed.
-function openInternal(path,strict){
+function openInternal(path,strict,reopenPin=null){
  if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent recovery database required");
+ if(reopenPin!==null){let st;try{st=statSync(path);}catch{deny("existing anchored recovery registry required");}if(!st.isFile())deny("existing anchored recovery registry required");}
  const db=new DatabaseSync(path);
  try{
  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
@@ -30,8 +32,13 @@ function openInternal(path,strict){
  db.exec("BEGIN IMMEDIATE");
  try{
   const existing=db.prepare("SELECT name FROM main.sqlite_schema WHERE tbl_name IN ('parser_recovery_challenges_v280','parser_recovery_writer_policy_v280') OR name IN ('parser_recovery_challenges_v280','parser_recovery_writer_policy_v280','parser_recovery_policy_no_update_v280','parser_recovery_policy_no_delete_v280','parser_recovery_policy_no_replace_v280') LIMIT 1").get();
-  if(!existing)for(const sql of expectedSchema)db.exec(sql);
+  if(!existing){if(reopenPin!==null)deny("existing anchored recovery schema required");for(const sql of expectedSchema)db.exec(sql);}
   verifySchema();
+  if(reopenPin!==null){
+   const state=inspectTransaction(db);
+   if(state.checkpointDigest!==reopenPin)deny("recovery reopen checkpoint anchor mismatch");
+   if(state.persistentAnchoredWriterRequired!==true)deny("active persistent recovery writer policy required");
+  }
   db.exec("COMMIT");
  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  const policyRead=db.prepare("SELECT activation_checkpoint FROM main.parser_recovery_writer_policy_v280 WHERE id=1");
@@ -114,4 +121,6 @@ function openInternal(path,strict){
 // Privileged SQL, old binaries and database replacement remain outside this boundary.
 function open(path){return openInternal(path,false);}
 function openStrict(path){return openInternal(path,true);}
-module.exports={DOMAIN,open,openStrict};
+// Caller supplies an independently retained current checkpoint; host path remains trusted.
+function reopenAnchored(path,expectedCheckpointDigest){return openInternal(path,true,hex(expectedCheckpointDigest));}
+module.exports={DOMAIN,open,openStrict,reopenAnchored};
