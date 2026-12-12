@@ -25,9 +25,16 @@ function openInternal(path,strict){
  db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_update_v280 BEFORE UPDATE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
  db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_delete_v280 BEFORE DELETE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
  db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_replace_v280 BEFORE INSERT ON parser_recovery_writer_policy_v280 WHEN EXISTS(SELECT 1 FROM parser_recovery_writer_policy_v280) BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
+ const expectedSchema=Object.freeze(["CREATE TABLE parser_recovery_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, first_pin TEXT NOT NULL, second_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, claim_digest TEXT, CHECK(first_pin<>second_pin), CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(claim_digest IS NULL))) STRICT","CREATE TABLE parser_recovery_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT","CREATE TRIGGER parser_recovery_policy_no_update_v280 BEFORE UPDATE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END","CREATE TRIGGER parser_recovery_policy_no_delete_v280 BEFORE DELETE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END","CREATE TRIGGER parser_recovery_policy_no_replace_v280 BEFORE INSERT ON parser_recovery_writer_policy_v280 WHEN EXISTS(SELECT 1 FROM parser_recovery_writer_policy_v280) BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END"].sort());
+ function verifySchema(){
+  const rows=db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE tbl_name IN ('parser_recovery_challenges_v280','parser_recovery_writer_policy_v280') ORDER BY name").all();
+  const actual=rows.filter(r=>r.sql!==null).map(r=>r.sql).sort(),auto=rows.filter(r=>r.sql===null);
+  if(actual.length!==expectedSchema.length||actual.some((v,i)=>v!==expectedSchema[i])||auto.length!==1||auto[0].type!=="index"||auto[0].name!=="sqlite_autoindex_parser_recovery_challenges_v280_1"||auto[0].tbl_name!=="parser_recovery_challenges_v280")deny("protected recovery writer schema mismatch");
+ }
  const policyRead=db.prepare("SELECT activation_checkpoint FROM main.parser_recovery_writer_policy_v280 WHERE id=1");
  const policyInsert=db.prepare("INSERT INTO main.parser_recovery_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)");
  function enforcePolicy(checkpointPin){
+  verifySchema();
   const policy=policyRead.get();
   if(policy){hex(policy.activation_checkpoint);if(checkpointPin===null)deny("persistent anchored recovery writer required");}
  }
@@ -42,9 +49,9 @@ function openInternal(path,strict){
   if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid recovery challenge lifetime");
   db.exec("BEGIN IMMEDIATE");
   try{
-   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("recovery transaction checkpoint anchor mismatch");
+   enforcePolicy(checkpointPin);
    const issued=now(),recoveryChallenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,recoveryChallenge});
    if(insert.run(recoveryChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("recovery challenge issuance conflict");
    const after=before===null?null:inspectTransaction(db);
@@ -59,9 +66,9 @@ function openInternal(path,strict){
   active();const r=snapshot(record,[...FIELDS,"recoveryChallenge"]);
   db.exec("BEGIN IMMEDIATE");
   try{
-   enforcePolicy(checkpointPin);
    const before=checkpointPin===null?null:inspectTransaction(db);
    if(before!==null&&before.checkpointDigest!==checkpointPin)deny("recovery transaction checkpoint anchor mismatch");
+   enforcePolicy(checkpointPin);
    const row=select.get(r.recoveryChallenge),start=now();
    if(!row)deny("unknown recovery challenge");
    if(row.consumed_ms!==null)deny("recovery challenge already consumed");
@@ -85,6 +92,7 @@ function openInternal(path,strict){
   active();const pin=hex(expectedCheckpointDigest);
   db.exec("BEGIN IMMEDIATE");
   try{
+   verifySchema();
    if(policyRead.get())deny("persistent recovery writer policy already active");
    const before=inspectTransaction(db);
    if(before.checkpointDigest!==pin)deny("recovery transaction checkpoint anchor mismatch");
