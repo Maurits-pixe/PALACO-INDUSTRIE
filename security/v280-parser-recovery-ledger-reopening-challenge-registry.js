@@ -1,0 +1,58 @@
+"use strict";
+const {DatabaseSync}=require("node:sqlite");
+const {randomBytes}=require("node:crypto");
+const {audit:verifyReopening}=require("./v280-parser-recovery-ledger-reopening-attestation");
+const DOMAIN="PALACO-INDUSTRIE/v280/parser-recovery-ledger-reopening-challenge-registry/1";
+const FIELDS=Object.freeze(["registryDigest","checkpointDigest","historyHeadDigest"]);
+const now=Date.now.bind(Date);
+function deny(s){throw Error("DENY: "+s);}
+function hex(x){if(typeof x!=="string"||!/^[a-f0-9]{64}$/.test(x))deny("invalid reopening registry digest");return x;}
+function snapshot(x,fields){
+ if(!x||Object.getPrototypeOf(x)!==Object.prototype||Reflect.ownKeys(x).length!==fields.length)deny("invalid reopening registry record");
+ const out={};for(const k of fields){const d=Object.getOwnPropertyDescriptor(x,k);if(!d||!d.enumerable||!("value" in d))deny("invalid reopening registry record");out[k]=hex(d.value);}return Object.freeze(out);
+}
+// Separate host-controlled local ledger. No independent authority, clock, path,
+// database rollback protection or actual reopening permission is established here.
+function open(path){
+ if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent reopening database required");
+ const db=new DatabaseSync(path);
+ try{
+ db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+ db.exec("CREATE TABLE IF NOT EXISTS parser_reopening_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, first_pin TEXT NOT NULL, second_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, claim_digest TEXT, CHECK(first_pin<>second_pin), CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(claim_digest IS NULL))) STRICT");
+ const insert=db.prepare("INSERT INTO main.parser_reopening_challenges_v280(challenge,expected,first_pin,second_pin,issued_ms,expires_ms) VALUES(?,?,?,?,?,?)");
+ const select=db.prepare("SELECT expected,first_pin,second_pin,issued_ms,expires_ms,consumed_ms FROM main.parser_reopening_challenges_v280 WHERE challenge=?");
+ const consumeRow=db.prepare("UPDATE main.parser_reopening_challenges_v280 SET consumed_ms=?,claim_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
+ let closed=false;
+ function active(){if(closed)deny("reopening registry closed");}
+ function issue(context,firstPin,secondPin,ttlMs=60000){
+  active();const c=snapshot(context,FIELDS),a=hex(firstPin),b=hex(secondPin);
+  if(a===b)deny("distinct reopening pins required");
+  if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid reopening challenge lifetime");
+  const issued=now(),reopeningChallenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,reopeningChallenge});
+  if(!Number.isSafeInteger(issued)||issued<0||!Number.isSafeInteger(issued+ttlMs))deny("invalid reopening clock");
+  if(insert.run(reopeningChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("reopening challenge issuance conflict");
+  return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+ }
+ function consume(record,witnesses){
+  active();const r=snapshot(record,[...FIELDS,"reopeningChallenge"]);
+  db.exec("BEGIN IMMEDIATE");
+  try{
+   const row=select.get(r.reopeningChallenge),start=now();
+   if(!row)deny("unknown reopening challenge");
+   if(row.consumed_ms!==null)deny("reopening challenge already consumed");
+   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(row.issued_ms)||!Number.isSafeInteger(row.expires_ms)||row.issued_ms<0||row.expires_ms<=row.issued_ms||row.expires_ms-row.issued_ms>300000||start<row.issued_ms||start>=row.expires_ms)deny("reopening challenge outside validity window");
+   if(typeof row.expected!=="string"||row.expected.length>4096)deny("invalid stored reopening context");
+   const expected=snapshot(JSON.parse(row.expected),[...FIELDS,"reopeningChallenge"]);
+   if(expected.reopeningChallenge!==r.reopeningChallenge)deny("reopening registry binding mismatch");
+   const result=verifyReopening(expected,r,hex(row.first_pin),hex(row.second_pin),witnesses),end=now();
+   if(!Number.isSafeInteger(end)||end<start||end>=row.expires_ms)deny("reopening challenge outside validity window");
+   if(consumeRow.run(end,result.claimDigest,r.reopeningChallenge,end,end).changes!==1)deny("reopening challenge consumption conflict");
+   db.exec("COMMIT");
+   return Object.freeze({...result,verdict:"LOCALLY_CONSUMED_DUAL_SIGNED_REOPENING_CLAIM_ONLY",localReopeningChallengeConsumptionVerified:true,localReopeningChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,reopeningExecutionAllowed:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
+ }
+ function close(){if(!closed){db.close();closed=true;}}
+ return Object.freeze({issue,consume,close});
+ }catch(e){db.close();throw e;}
+}
+module.exports={DOMAIN,open};
