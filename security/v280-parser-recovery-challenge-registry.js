@@ -20,17 +20,20 @@ function openInternal(path,strict){
  const db=new DatabaseSync(path);
  try{
  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
- db.exec("CREATE TABLE IF NOT EXISTS parser_recovery_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, first_pin TEXT NOT NULL, second_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, claim_digest TEXT, CHECK(first_pin<>second_pin), CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(claim_digest IS NULL))) STRICT");
- db.exec("CREATE TABLE IF NOT EXISTS parser_recovery_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT");
- db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_update_v280 BEFORE UPDATE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
- db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_delete_v280 BEFORE DELETE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
- db.exec("CREATE TRIGGER IF NOT EXISTS parser_recovery_policy_no_replace_v280 BEFORE INSERT ON parser_recovery_writer_policy_v280 WHEN EXISTS(SELECT 1 FROM parser_recovery_writer_policy_v280) BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END");
  const expectedSchema=Object.freeze(["CREATE TABLE parser_recovery_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, first_pin TEXT NOT NULL, second_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, claim_digest TEXT, CHECK(first_pin<>second_pin), CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(claim_digest IS NULL))) STRICT","CREATE TABLE parser_recovery_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT","CREATE TRIGGER parser_recovery_policy_no_update_v280 BEFORE UPDATE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END","CREATE TRIGGER parser_recovery_policy_no_delete_v280 BEFORE DELETE ON parser_recovery_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END","CREATE TRIGGER parser_recovery_policy_no_replace_v280 BEFORE INSERT ON parser_recovery_writer_policy_v280 WHEN EXISTS(SELECT 1 FROM parser_recovery_writer_policy_v280) BEGIN SELECT RAISE(ABORT,'DENY: immutable recovery writer policy'); END"].sort());
  function verifySchema(){
   const rows=db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE tbl_name IN ('parser_recovery_challenges_v280','parser_recovery_writer_policy_v280') ORDER BY name").all();
   const actual=rows.filter(r=>r.sql!==null).map(r=>r.sql).sort(),auto=rows.filter(r=>r.sql===null);
   if(actual.length!==expectedSchema.length||actual.some((v,i)=>v!==expectedSchema[i])||auto.length!==1||auto[0].type!=="index"||auto[0].name!=="sqlite_autoindex_parser_recovery_challenges_v280_1"||auto[0].tbl_name!=="parser_recovery_challenges_v280")deny("protected recovery writer schema mismatch");
  }
+ // Initialize only when no protected objects exist. Never repair partial schemas on open.
+ db.exec("BEGIN IMMEDIATE");
+ try{
+  const existing=db.prepare("SELECT name FROM main.sqlite_schema WHERE tbl_name IN ('parser_recovery_challenges_v280','parser_recovery_writer_policy_v280') OR name IN ('parser_recovery_challenges_v280','parser_recovery_writer_policy_v280','parser_recovery_policy_no_update_v280','parser_recovery_policy_no_delete_v280','parser_recovery_policy_no_replace_v280') LIMIT 1").get();
+  if(!existing)for(const sql of expectedSchema)db.exec(sql);
+  verifySchema();
+  db.exec("COMMIT");
+ }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  const policyRead=db.prepare("SELECT activation_checkpoint FROM main.parser_recovery_writer_policy_v280 WHERE id=1");
  const policyInsert=db.prepare("INSERT INTO main.parser_recovery_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)");
  function enforcePolicy(checkpointPin){
