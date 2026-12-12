@@ -465,3 +465,65 @@ test("bootstrap beside unrelated application schema preserves existing data",t=>
  const h=open(file);try{const check=new DatabaseSync(file,{readOnly:true});try{assert.equal(check.prepare("SELECT id FROM unrelated_application").get().id,42);}finally{check.close();}
  assert.equal(inspectRecoveryCheckpoint(file).rowsChecked,0);}finally{h.close();}
 });
+
+const {reopenAnchored}=require("../security/v280-parser-recovery-challenge-registry");
+test("anchored recovery reopen denies absent file without creating it",t=>{
+ const f=fixture(t),missing=f.file+".missing";
+ assert.throws(()=>reopenAnchored(missing,hash("external anchor")),/DENY: existing anchored recovery registry required/);
+ assert.equal(fs.existsSync(missing),false);
+});
+test("anchored recovery reopen rejects a directory",t=>{
+ const f=fixture(t);
+ assert.throws(()=>reopenAnchored(path.dirname(f.file),hash("external anchor")),/DENY: existing anchored recovery registry required/);
+});
+test("anchored recovery reopen rejects empty database without bootstrapping",t=>{
+ const f=fixture(t),file=f.file+".empty",db=new DatabaseSync(file);db.close();
+ assert.throws(()=>reopenAnchored(file,hash("external anchor")),/DENY: existing anchored recovery schema required/);
+ assert.deepEqual(schemaObjects({file}),[]);
+});
+test("anchored recovery reopen rejects complete protected schema deletion without repair",t=>{
+ const f=fixture(t);f.issue();const v=f.h.activateAnchoredPolicy(state(f).checkpointDigest);f.h.close();
+ f.edit("DROP TABLE parser_recovery_challenges_v280");f.edit("DROP TABLE parser_recovery_writer_policy_v280");
+ const before=schemaObjects(f);assert.deepEqual(before,[]);
+ assert.throws(()=>reopenAnchored(f.file,v.nextCheckpointDigest),/DENY: existing anchored recovery schema required/);
+ assert.deepEqual(schemaObjects(f),before);
+});
+test("anchored recovery reopen denies matching inactive checkpoint",t=>{
+ const f=fixture(t);f.issue();const before=state(f);f.h.close();
+ assert.throws(()=>reopenAnchored(f.file,before.checkpointDigest),/DENY: active persistent recovery writer policy required/);
+ assert.deepEqual(state(f),before);
+});
+test("anchored recovery reopen denies wrong active checkpoint without changing logical state",t=>{
+ const f=fixture(t);f.h.activateAnchoredPolicy(state(f).checkpointDigest);const before=state(f);f.h.close();
+ assert.throws(()=>reopenAnchored(f.file,hash("wrong external checkpoint")),/DENY: recovery reopen checkpoint anchor mismatch/);
+ assert.deepEqual(state(f),before);
+});
+test("anchored recovery reopen rejects malformed pins before file creation",t=>{
+ const f=fixture(t),missing=f.file+".bad";
+ for(const pin of [null,undefined,"BAD","A".repeat(64)])assert.throws(()=>reopenAnchored(missing,pin),/DENY: invalid recovery registry digest/);
+ assert.equal(fs.existsSync(missing),false);
+});
+test("anchored recovery reopen denies historical active database copy against newer checkpoint",t=>{
+ const f=fixture(t),v=f.h.activateAnchoredPolicy(state(f).checkpointDigest);f.h.close();
+ const historical=f.file+".historical";fs.copyFileSync(f.file,historical);
+ assert.equal(inspectRecoveryCheckpoint(historical).checkpointDigest,v.nextCheckpointDigest);
+ const h=f.connect(),a=h.issueAnchored(f.context,...f.pins,v.nextCheckpointDigest,300000);h.close();
+ assert.throws(()=>reopenAnchored(historical,a.nextCheckpointDigest),/DENY: recovery reopen checkpoint anchor mismatch/);
+ assert.equal(inspectRecoveryCheckpoint(historical).checkpointDigest,v.nextCheckpointDigest);
+});
+test("anchored recovery reopen returns strict handle for exact active state",t=>{
+ const f=fixture(t),r=f.issue(),v=f.h.activateAnchoredPolicy(state(f).checkpointDigest);f.h.close();
+ const h=reopenAnchored(f.file,v.nextCheckpointDigest);t.after(()=>h.close());
+ assert.throws(()=>h.issue(f.context,...f.pins),/DENY: anchored recovery writer required/);
+ assert.throws(()=>h.consume(r,f.sign(r)),/DENY: anchored recovery writer required/);
+ const c=h.consumeAnchored(r,f.sign(r),v.nextCheckpointDigest);
+ const a=h.issueAnchored(f.context,...f.pins,c.nextCheckpointDigest,300000);
+ assert.equal(a.nextCheckpointDigest,state(f).checkpointDigest);assert.equal(a.authorization,"DENY");
+});
+test("anchored recovery reopen denies missing trigger even with matching active digest",t=>{
+ const f=fixture(t),v=f.h.activateAnchoredPolicy(state(f).checkpointDigest);f.h.close();
+ f.edit("DROP TRIGGER parser_recovery_policy_no_replace_v280");const before=schemaObjects(f);
+ assert.equal(state(f).checkpointDigest,v.nextCheckpointDigest);
+ assert.throws(()=>reopenAnchored(f.file,v.nextCheckpointDigest),schemaDenied);
+ assert.deepEqual(schemaObjects(f),before);
+});
