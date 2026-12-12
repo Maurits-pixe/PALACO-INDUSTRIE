@@ -427,3 +427,41 @@ test("unrelated application schema does not interfere with protected recovery wr
  const a=f.h.issueAnchored(f.context,...f.pins,before.checkpointDigest,300000);
  assert.equal(a.nextCheckpointDigest,state(f).checkpointDigest);
 });
+
+function schemaObjects(f){
+ const db=new DatabaseSync(f.file,{readOnly:true});
+ try{return db.prepare("SELECT name,type,tbl_name,sql FROM main.sqlite_schema ORDER BY name").all();}finally{db.close();}
+}
+for(const suffix of ["update","delete","replace"]){
+ test("reopening refuses missing recovery "+suffix+" trigger without repair",t=>{
+  const f=fixture(t);f.issue();f.h.close();f.edit("DROP TRIGGER parser_recovery_policy_no_"+suffix+"_v280");
+  const before=schemaObjects(f),checkpoint=state(f);
+  assert.throws(()=>open(f.file),schemaDenied);assert.throws(()=>openStrict(f.file),schemaDenied);
+  assert.deepEqual(schemaObjects(f),before);assert.deepEqual(state(f),checkpoint);
+ });
+}
+for(const table of ["parser_recovery_challenges_v280","parser_recovery_writer_policy_v280"]){
+ test("reopening refuses missing protected table "+table+" without repair",t=>{
+  const f=fixture(t);f.issue();f.h.activateAnchoredPolicy(state(f).checkpointDigest);f.h.close();
+  f.edit("DROP TABLE "+table);const before=schemaObjects(f);
+  assert.throws(()=>open(f.file),schemaDenied);assert.throws(()=>openStrict(f.file),schemaDenied);
+  assert.deepEqual(schemaObjects(f),before);
+ });
+}
+test("reopening rejects unexpected protected index without removing evidence",t=>{
+ const f=fixture(t);f.h.close();f.edit("CREATE INDEX recovery_foreign_idx ON parser_recovery_challenges_v280(issued_ms)");
+ const before=schemaObjects(f);assert.throws(()=>open(f.file),schemaDenied);assert.throws(()=>openStrict(f.file),schemaDenied);
+ assert.deepEqual(schemaObjects(f),before);
+});
+test("reopening intact active recovery registry preserves checkpoint and policy",t=>{
+ const f=fixture(t);f.issue();const v=f.h.activateAnchoredPolicy(state(f).checkpointDigest);f.h.close();
+ const h=f.connect();assert.equal(state(f).checkpointDigest,v.nextCheckpointDigest);
+ assert.throws(()=>h.issue(f.context,...f.pins),/DENY: persistent anchored recovery writer required/);
+ const a=h.issueAnchored(f.context,...f.pins,v.nextCheckpointDigest);assert.equal(a.nextCheckpointDigest,state(f).checkpointDigest);
+});
+test("bootstrap beside unrelated application schema preserves existing data",t=>{
+ const f=fixture(t),file=f.file+".new";const db=new DatabaseSync(file);
+ try{db.exec("CREATE TABLE unrelated_application(id INTEGER PRIMARY KEY); INSERT INTO unrelated_application VALUES(42)");}finally{db.close();}
+ const h=open(file);try{const check=new DatabaseSync(file,{readOnly:true});try{assert.equal(check.prepare("SELECT id FROM unrelated_application").get().id,42);}finally{check.close();}
+ assert.equal(inspectRecoveryCheckpoint(file).rowsChecked,0);}finally{h.close();}
+});
