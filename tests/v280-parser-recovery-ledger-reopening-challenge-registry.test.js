@@ -223,3 +223,71 @@ test("anchored consumption rolls back when a trigger unexpectedly consumes anoth
  f.edit("DROP TRIGGER unexpected_double_consumption");
  assert.equal(f.h.consumeAnchored(a,f.sign(a),before.checkpointDigest).transactionCheckpointBindingVerified,true);
 });
+
+const {openStrict}=require("../security/v280-parser-recovery-ledger-reopening-challenge-registry");
+function strictReopening(t,f){const h=openStrict(f.file);t.after(()=>h.close());return h;}
+test("strict reopening handle denies both unanchored writer methods",t=>{
+ const f=fixture(t),r=f.issue(),h=strictReopening(t,f),before=state(f);
+ assert.throws(()=>h.issue(f.context,...f.pins),/DENY: anchored reopening writer required/);
+ assert.throws(()=>h.consume(r,f.sign(r)),/DENY: anchored reopening writer required/);
+ assert.deepEqual(state(f),before);
+});
+test("strict anchored reopening issuance and consumption preserve checkpoint succession",t=>{
+ const f=fixture(t),h=strictReopening(t,f),before=state(f),a=h.issueAnchored(f.context,...f.pins,before.checkpointDigest,300000),mid=state(f);
+ assert.equal(a.previousCheckpointDigest,before.checkpointDigest);assert.equal(a.nextCheckpointDigest,mid.checkpointDigest);
+ assert.equal(a.transactionCheckpointBindingVerified,true);assert.equal(mid.rowsChecked,before.rowsChecked+1);assert.equal(mid.consumedChallenges,before.consumedChallenges);
+ assert.equal(a.authorization,"DENY");assert.equal(a.executionAllowed,false);assert.equal(a.releaseAllowed,false);
+ const v=h.consumeAnchored(a.expected,f.sign(a.expected),a.nextCheckpointDigest);
+ assert.equal(v.previousCheckpointDigest,a.nextCheckpointDigest);assert.equal(v.nextCheckpointDigest,state(f).checkpointDigest);
+});
+test("strict anchored issuance rejects stale checkpoint after issuance",t=>{
+ const f=fixture(t),h=strictReopening(t,f),before=state(f);f.issue();const current=state(f);
+ assert.throws(()=>h.issueAnchored(f.context,...f.pins,before.checkpointDigest),/DENY: reopening transaction checkpoint anchor mismatch/);
+ assert.deepEqual(state(f),current);
+});
+test("strict anchored issuance rejects stale checkpoint after consumption",t=>{
+ const f=fixture(t),r=f.issue(),h=strictReopening(t,f),before=state(f);f.h.consume(r,f.sign(r));const current=state(f);
+ assert.throws(()=>h.issueAnchored(f.context,...f.pins,before.checkpointDigest),/DENY: reopening transaction checkpoint anchor mismatch/);
+ assert.deepEqual(state(f),current);
+});
+test("strict anchored issuance rejects malformed pins and lifetimes without mutation",t=>{
+ const f=fixture(t),h=strictReopening(t,f),before=state(f);
+ for(const p of [null,undefined,"BAD","A".repeat(64)])assert.throws(()=>h.issueAnchored(f.context,...f.pins,p),/DENY: invalid reopening registry digest/);
+ for(const ttl of [0,-1,300001,1.5,NaN])assert.throws(()=>h.issueAnchored(f.context,...f.pins,before.checkpointDigest,ttl),/DENY: invalid reopening challenge lifetime/);
+ assert.deepEqual(state(f),before);
+});
+test("strict reopening mode remains handle scoped",t=>{
+ const f=fixture(t),h=strictReopening(t,f);f.issue();assert.equal(state(f).rowsChecked,1);
+ assert.throws(()=>h.issue(f.context,...f.pins),/DENY: anchored reopening writer required/);
+});
+test("strict anchored reopening issuance survives close and reopen",t=>{
+ const f=fixture(t),h=strictReopening(t,f),a=h.issueAnchored(f.context,...f.pins,state(f).checkpointDigest,300000);h.close();
+ const next=strictReopening(t,f);assert.equal(state(f).checkpointDigest,a.nextCheckpointDigest);
+ assert.equal(next.consumeAnchored(a.expected,f.sign(a.expected),a.nextCheckpointDigest).transactionCheckpointBindingVerified,true);
+});
+test("two strict reopening processes issuing from one checkpoint have one winner",{timeout:30000},async t=>{
+ const f=fixture(t),before=state(f),data={module:require.resolve("../security/v280-parser-recovery-ledger-reopening-challenge-registry"),file:f.file,context:f.context,pins:f.pins,pin:before.checkpointDigest};
+ const code=`
+ const d=JSON.parse(process.env.PALACO_INPUT),h=require(d.module).openStrict(d.file);
+ process.once("message",()=>{let result;try{const v=h.issueAnchored(d.context,...d.pins,d.pin,300000);result={ok:true,previous:v.previousCheckpointDigest,next:v.nextCheckpointDigest};}catch(e){result={ok:false,error:e.message};}h.close();process.send(result,()=>process.disconnect());});
+ process.send({ready:true});
+ `;
+ function child(){const p=spawn(process.execPath,["-e",code],{stdio:["ignore","ignore","inherit","ipc"],env:{...process.env,PALACO_INPUT:JSON.stringify(data)}});t.after(()=>{if(p.exitCode===null&&p.signalCode===null)p.kill("SIGKILL");});return {p,ready:once(p,"message").then(x=>x[0]),exit:once(p,"exit")};}
+ const x=child(),y=child();assert.deepEqual(await Promise.all([x.ready,y.ready]),[{ready:true},{ready:true}]);
+ const pending=Promise.all([once(x.p,"message"),once(y.p,"message")]);x.p.send("go");y.p.send("go");
+ const outcomes=(await pending).map(z=>z[0]),after=state(f);assert.equal(outcomes.filter(z=>z.ok).length,1);
+ const winner=outcomes.find(z=>z.ok);assert.equal(winner.previous,before.checkpointDigest);assert.equal(winner.next,after.checkpointDigest);
+ assert.match(outcomes.find(z=>!z.ok).error,/DENY: reopening transaction checkpoint anchor mismatch/);
+ assert.equal(after.rowsChecked,before.rowsChecked+1);assert.equal(after.consumedChallenges,before.consumedChallenges);
+ assert.deepEqual(await Promise.all([x.exit,y.exit]),[[0,null],[0,null]]);
+});
+
+
+test("anchored issuance rolls back unexpected extra row from trigger",t=>{
+ const f=fixture(t),h=strictReopening(t,f),r=f.issue(),before=state(f);
+ f.edit("CREATE TRIGGER unexpected_issue AFTER INSERT ON parser_reopening_challenges_v280 BEGIN DELETE FROM parser_reopening_challenges_v280 WHERE challenge='"+r.reopeningChallenge+"'; END");
+ assert.throws(()=>h.issueAnchored(f.context,...f.pins,before.checkpointDigest),/DENY: reopening transaction checkpoint transition mismatch/);
+ assert.deepEqual(state(f),before);
+ f.edit("DROP TRIGGER unexpected_issue");
+ assert.equal(h.issueAnchored(f.context,...f.pins,before.checkpointDigest).transactionCheckpointBindingVerified,true);
+});
