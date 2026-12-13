@@ -14,7 +14,7 @@ function snapshot(x,fields){
 }
 // Separate host-controlled local ledger. No independent authority, clock, path,
 // database rollback protection or actual reopening permission is established here.
-function open(path){
+function openInternal(path,strict){
  if(typeof path!=="string"||!path||path===":memory:"||path.startsWith("file:"))deny("persistent reopening database required");
  const db=new DatabaseSync(path);
  try{
@@ -25,15 +25,25 @@ function open(path){
  const consumeRow=db.prepare("UPDATE main.parser_reopening_challenges_v280 SET consumed_ms=?,claim_digest=? WHERE challenge=? AND consumed_ms IS NULL AND issued_ms<=? AND expires_ms>?");
  let closed=false;
  function active(){if(closed)deny("reopening registry closed");}
- function issue(context,firstPin,secondPin,ttlMs=60000){
+ function issueInternal(context,firstPin,secondPin,ttlMs,checkpointPin){
   active();const c=snapshot(context,FIELDS),a=hex(firstPin),b=hex(secondPin);
   if(a===b)deny("distinct reopening pins required");
   if(!Number.isSafeInteger(ttlMs)||ttlMs<1||ttlMs>300000)deny("invalid reopening challenge lifetime");
+  db.exec("BEGIN IMMEDIATE");
+  try{
+  const before=checkpointPin===null?null:inspectTransaction(db);
+  if(before!==null&&before.checkpointDigest!==checkpointPin)deny("reopening transaction checkpoint anchor mismatch");
   const issued=now(),reopeningChallenge=randomBytes(32).toString("hex"),expected=Object.freeze({...c,reopeningChallenge});
   if(!Number.isSafeInteger(issued)||issued<0||!Number.isSafeInteger(issued+ttlMs))deny("invalid reopening clock");
   if(insert.run(reopeningChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("reopening challenge issuance conflict");
-  return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  const after=before===null?null:inspectTransaction(db);
+  if(after!==null&&(after.rowsChecked!==before.rowsChecked+1||after.consumedChallenges!==before.consumedChallenges||after.checkpointDigest===before.checkpointDigest))deny("reopening transaction checkpoint transition mismatch");
+  db.exec("COMMIT");
+  return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true}),authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+  }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
+ function issue(context,firstPin,secondPin,ttlMs=60000){if(strict)deny("anchored reopening writer required");return issueInternal(context,firstPin,secondPin,ttlMs,null);}
+ function issueAnchored(context,firstPin,secondPin,expectedCheckpointDigest,ttlMs=60000){return issueInternal(context,firstPin,secondPin,ttlMs,hex(expectedCheckpointDigest));}
  function consumeInternal(record,witnesses,checkpointPin){
   active();const r=snapshot(record,[...FIELDS,"reopeningChallenge"]);
   db.exec("BEGIN IMMEDIATE");
@@ -57,10 +67,13 @@ function open(path){
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
  // The caller must independently retain and authenticate the current checkpoint.
- function consume(record,witnesses){return consumeInternal(record,witnesses,null);}
+ function consume(record,witnesses){if(strict)deny("anchored reopening writer required");return consumeInternal(record,witnesses,null);}
  function consumeAnchored(record,witnesses,expectedCheckpointDigest){return consumeInternal(record,witnesses,hex(expectedCheckpointDigest));}
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,consume,consumeAnchored,close});
+ return Object.freeze({issue,issueAnchored,consume,consumeAnchored,close});
  }catch(e){db.close();throw e;}
 }
-module.exports={DOMAIN,open};
+// Strict mode is handle-scoped; legacy handles and privileged SQL are not blocked.
+function open(path){return openInternal(path,false);}
+function openStrict(path){return openInternal(path,true);}
+module.exports={DOMAIN,open,openStrict};
