@@ -2,6 +2,7 @@
 const {DatabaseSync}=require("node:sqlite");
 const {randomBytes}=require("node:crypto");
 const {audit:verifyReopening}=require("./v280-parser-recovery-ledger-reopening-attestation");
+const {inspectTransaction}=require("./v280-parser-recovery-ledger-reopening-challenge-checkpoint");
 const DOMAIN="PALACO-INDUSTRIE/v280/parser-recovery-ledger-reopening-challenge-registry/1";
 const FIELDS=Object.freeze(["registryDigest","checkpointDigest","historyHeadDigest"]);
 const now=Date.now.bind(Date);
@@ -33,10 +34,12 @@ function open(path){
   if(insert.run(reopeningChallenge,JSON.stringify(expected),a,b,issued,issued+ttlMs).changes!==1)deny("reopening challenge issuance conflict");
   return Object.freeze({expected,issuedMs:issued,expiresMs:issued+ttlMs,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
  }
- function consume(record,witnesses){
+ function consumeInternal(record,witnesses,checkpointPin){
   active();const r=snapshot(record,[...FIELDS,"reopeningChallenge"]);
   db.exec("BEGIN IMMEDIATE");
   try{
+   const before=checkpointPin===null?null:inspectTransaction(db);
+   if(before!==null&&before.checkpointDigest!==checkpointPin)deny("reopening transaction checkpoint anchor mismatch");
    const row=select.get(r.reopeningChallenge),start=now();
    if(!row)deny("unknown reopening challenge");
    if(row.consumed_ms!==null)deny("reopening challenge already consumed");
@@ -47,12 +50,17 @@ function open(path){
    const result=verifyReopening(expected,r,hex(row.first_pin),hex(row.second_pin),witnesses),end=now();
    if(!Number.isSafeInteger(end)||end<start||end>=row.expires_ms)deny("reopening challenge outside validity window");
    if(consumeRow.run(end,result.claimDigest,r.reopeningChallenge,end,end).changes!==1)deny("reopening challenge consumption conflict");
+   const after=before===null?null:inspectTransaction(db);
+   if(after!==null&&(after.rowsChecked!==before.rowsChecked||after.consumedChallenges!==before.consumedChallenges+1||after.checkpointDigest===before.checkpointDigest))deny("reopening transaction checkpoint transition mismatch");
    db.exec("COMMIT");
-   return Object.freeze({...result,verdict:"LOCALLY_CONSUMED_DUAL_SIGNED_REOPENING_CLAIM_ONLY",localReopeningChallengeConsumptionVerified:true,localReopeningChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,reopeningExecutionAllowed:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+   return Object.freeze({...result,...(before===null?{}:{previousCheckpointDigest:before.checkpointDigest,nextCheckpointDigest:after.checkpointDigest,transactionCheckpointBindingVerified:true}),verdict:"LOCALLY_CONSUMED_DUAL_SIGNED_REOPENING_CLAIM_ONLY",localReopeningChallengeConsumptionVerified:true,localReopeningChallengeWindowVerified:true,databaseRollbackProtectionVerified:false,reopeningExecutionAllowed:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
   }catch(e){try{db.exec("ROLLBACK");}catch{}throw e;}
  }
+ // The caller must independently retain and authenticate the current checkpoint.
+ function consume(record,witnesses){return consumeInternal(record,witnesses,null);}
+ function consumeAnchored(record,witnesses,expectedCheckpointDigest){return consumeInternal(record,witnesses,hex(expectedCheckpointDigest));}
  function close(){if(!closed){db.close();closed=true;}}
- return Object.freeze({issue,consume,close});
+ return Object.freeze({issue,consume,consumeAnchored,close});
  }catch(e){db.close();throw e;}
 }
 module.exports={DOMAIN,open};
