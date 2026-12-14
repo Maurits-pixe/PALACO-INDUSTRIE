@@ -214,11 +214,11 @@ test("anchored consumption rejects a changed stored witness pin before verificat
  assert.throws(()=>f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest),/DENY: reopening transaction checkpoint anchor mismatch/);
  assert.deepEqual(state(f),current);
 });
-test("anchored consumption rolls back when a trigger unexpectedly consumes another challenge",t=>{
+test("anchored consumption rejects a trigger that would consume another challenge",t=>{
  const f=fixture(t),a=f.issue(),b=f.issue();
  f.edit("CREATE TRIGGER unexpected_double_consumption AFTER UPDATE OF consumed_ms ON parser_reopening_challenges_v280 WHEN NEW.challenge='"+a.reopeningChallenge+"' BEGIN UPDATE parser_reopening_challenges_v280 SET consumed_ms=NEW.consumed_ms,claim_digest='"+hash(payload(b))+"' WHERE challenge='"+b.reopeningChallenge+"'; END");
  const before=state(f);
- assert.throws(()=>f.h.consumeAnchored(a,f.sign(a),before.checkpointDigest),/DENY: reopening transaction checkpoint transition mismatch/);
+ assert.throws(()=>f.h.consumeAnchored(a,f.sign(a),before.checkpointDigest),/DENY: protected reopening writer schema mismatch/);
  assert.deepEqual(state(f),before);
  f.edit("DROP TRIGGER unexpected_double_consumption");
  assert.equal(f.h.consumeAnchored(a,f.sign(a),before.checkpointDigest).transactionCheckpointBindingVerified,true);
@@ -283,10 +283,10 @@ test("two strict reopening processes issuing from one checkpoint have one winner
 });
 
 
-test("anchored issuance rolls back unexpected extra row from trigger",t=>{
+test("anchored issuance rejects a trigger that would delete an existing row",t=>{
  const f=fixture(t),h=strictReopening(t,f),r=f.issue(),before=state(f);
  f.edit("CREATE TRIGGER unexpected_issue AFTER INSERT ON parser_reopening_challenges_v280 BEGIN DELETE FROM parser_reopening_challenges_v280 WHERE challenge='"+r.reopeningChallenge+"'; END");
- assert.throws(()=>h.issueAnchored(f.context,...f.pins,before.checkpointDigest),/DENY: reopening transaction checkpoint transition mismatch/);
+ assert.throws(()=>h.issueAnchored(f.context,...f.pins,before.checkpointDigest),/DENY: protected reopening writer schema mismatch/);
  assert.deepEqual(state(f),before);
  f.edit("DROP TRIGGER unexpected_issue");
  assert.equal(h.issueAnchored(f.context,...f.pins,before.checkpointDigest).transactionCheckpointBindingVerified,true);
@@ -423,3 +423,62 @@ test("active policy checkpoint detects restored preactivation database",t=>{
  assert.equal(inspectReopeningCheckpoint(historical).checkpointDigest,before.checkpointDigest);
  assert.throws(()=>auditReopeningCheckpoint(historical,v.nextCheckpointDigest),/DENY: reopening checkpoint anchor mismatch/);
 });
+
+const schemaDenied=/DENY: protected reopening writer schema mismatch/;
+for(const suffix of ["update","delete","replace"]){
+ test("missing reopening policy "+suffix+" trigger denies both anchored and legacy writes",t=>{
+  const f=fixture(t),r=f.issue(),before=state(f);
+  f.edit("DROP TRIGGER parser_reopening_policy_no_"+suffix+"_v280");
+  assert.throws(()=>f.issue(),schemaDenied);
+  assert.throws(()=>f.h.consume(r,f.sign(r)),schemaDenied);
+  assert.throws(()=>f.h.issueAnchored(f.context,...f.pins,before.checkpointDigest),schemaDenied);
+  assert.throws(()=>f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest),schemaDenied);
+  assert.throws(()=>f.h.activateAnchoredPolicy(before.checkpointDigest),schemaDenied);
+  assert.deepEqual(state(f),before);
+ });
+}
+for(const [label,sql] of [
+ ["challenge index","CREATE INDEX unexpected_reopening_idx ON parser_reopening_challenges_v280(issued_ms)"],
+ ["policy index","CREATE INDEX unexpected_policy_idx ON parser_reopening_writer_policy_v280(activation_checkpoint)"],
+ ["challenge trigger","CREATE TRIGGER unexpected_reopening_trigger AFTER INSERT ON parser_reopening_challenges_v280 BEGIN SELECT 1; END"],
+ ["policy trigger","CREATE TRIGGER unexpected_policy_trigger AFTER INSERT ON parser_reopening_writer_policy_v280 BEGIN SELECT 1; END"]
+]){
+ test("unexpected reopening "+label+" denies mutation without changing checkpoint",t=>{
+  const f=fixture(t),r=f.issue(),before=state(f);f.edit(sql);
+  assert.throws(()=>f.h.issueAnchored(f.context,...f.pins,before.checkpointDigest),schemaDenied);
+  assert.throws(()=>f.h.consumeAnchored(r,f.sign(r),before.checkpointDigest),schemaDenied);
+  assert.throws(()=>f.h.activateAnchoredPolicy(before.checkpointDigest),schemaDenied);
+  assert.deepEqual(state(f),before);
+ });
+}
+test("same-name weakened reopening trigger rejected by exact SQL comparison",t=>{
+ const f=fixture(t),before=state(f);
+ f.edit("DROP TRIGGER parser_reopening_policy_no_update_v280");
+ f.edit("CREATE TRIGGER parser_reopening_policy_no_update_v280 BEFORE UPDATE ON parser_reopening_writer_policy_v280 BEGIN SELECT 1; END");
+ assert.throws(()=>f.h.activateAnchoredPolicy(before.checkpointDigest),schemaDenied);
+ assert.deepEqual(state(f),before);
+});
+test("added challenge column rejected before anchored mutation",t=>{
+ const f=fixture(t),before=state(f);f.edit("ALTER TABLE parser_reopening_challenges_v280 ADD COLUMN unexpected TEXT");
+ assert.throws(()=>f.h.issueAnchored(f.context,...f.pins,before.checkpointDigest),schemaDenied);
+ assert.deepEqual(state(f),before);
+});
+test("added policy column rejected before activation",t=>{
+ const f=fixture(t),before=state(f);f.edit("ALTER TABLE parser_reopening_writer_policy_v280 ADD COLUMN unexpected TEXT");
+ assert.throws(()=>f.h.activateAnchoredPolicy(before.checkpointDigest),schemaDenied);
+ assert.deepEqual(state(f),before);
+});
+test("active reopening policy cannot bypass schema gate with correct checkpoint",t=>{
+ const f=fixture(t),r=f.issue(),v=f.h.activateAnchoredPolicy(state(f).checkpointDigest),before=state(f);
+ f.edit("DROP TRIGGER parser_reopening_policy_no_replace_v280");
+ assert.throws(()=>f.h.consumeAnchored(r,f.sign(r),v.nextCheckpointDigest),schemaDenied);
+ assert.throws(()=>f.h.issueAnchored(f.context,...f.pins,v.nextCheckpointDigest),schemaDenied);
+ assert.deepEqual(state(f),before);
+});
+test("unrelated application schema does not interfere with protected reopening writes",t=>{
+ const f=fixture(t),before=state(f);f.edit("CREATE TABLE unrelated_application(id INTEGER PRIMARY KEY)");
+ f.edit("CREATE INDEX unrelated_application_idx ON unrelated_application(id)");
+ const a=f.h.issueAnchored(f.context,...f.pins,before.checkpointDigest,300000);
+ assert.equal(a.nextCheckpointDigest,state(f).checkpointDigest);
+});
+
