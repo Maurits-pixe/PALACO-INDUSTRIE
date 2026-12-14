@@ -24,9 +24,16 @@ function openInternal(path,strict){
  db.exec("CREATE TRIGGER IF NOT EXISTS parser_reopening_policy_no_update_v280 BEFORE UPDATE ON parser_reopening_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable reopening writer policy'); END");
  db.exec("CREATE TRIGGER IF NOT EXISTS parser_reopening_policy_no_delete_v280 BEFORE DELETE ON parser_reopening_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable reopening writer policy'); END");
  db.exec("CREATE TRIGGER IF NOT EXISTS parser_reopening_policy_no_replace_v280 BEFORE INSERT ON parser_reopening_writer_policy_v280 WHEN EXISTS(SELECT 1 FROM parser_reopening_writer_policy_v280) BEGIN SELECT RAISE(ABORT,'DENY: immutable reopening writer policy'); END");
+ const expectedSchema=Object.freeze(["CREATE TABLE parser_reopening_challenges_v280(challenge TEXT PRIMARY KEY, expected TEXT NOT NULL, first_pin TEXT NOT NULL, second_pin TEXT NOT NULL, issued_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL, consumed_ms INTEGER, claim_digest TEXT, CHECK(first_pin<>second_pin), CHECK(expires_ms>issued_ms), CHECK((consumed_ms IS NULL)=(claim_digest IS NULL))) STRICT","CREATE TABLE parser_reopening_writer_policy_v280(id INTEGER PRIMARY KEY CHECK(id=1), activation_checkpoint TEXT NOT NULL CHECK(length(activation_checkpoint)=64)) STRICT","CREATE TRIGGER parser_reopening_policy_no_update_v280 BEFORE UPDATE ON parser_reopening_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable reopening writer policy'); END","CREATE TRIGGER parser_reopening_policy_no_delete_v280 BEFORE DELETE ON parser_reopening_writer_policy_v280 BEGIN SELECT RAISE(ABORT,'DENY: immutable reopening writer policy'); END","CREATE TRIGGER parser_reopening_policy_no_replace_v280 BEFORE INSERT ON parser_reopening_writer_policy_v280 WHEN EXISTS(SELECT 1 FROM parser_reopening_writer_policy_v280) BEGIN SELECT RAISE(ABORT,'DENY: immutable reopening writer policy'); END"].sort());
+ function verifySchema(){
+  const rows=db.prepare("SELECT type,name,tbl_name,sql FROM main.sqlite_schema WHERE tbl_name IN ('parser_reopening_challenges_v280','parser_reopening_writer_policy_v280') ORDER BY name").all();
+  const actual=rows.filter(r=>r.sql!==null).map(r=>r.sql).sort(),auto=rows.filter(r=>r.sql===null);
+  if(actual.length!==expectedSchema.length||actual.some((v,i)=>v!==expectedSchema[i])||auto.length!==1||auto[0].type!=="index"||auto[0].name!=="sqlite_autoindex_parser_reopening_challenges_v280_1"||auto[0].tbl_name!=="parser_reopening_challenges_v280")deny("protected reopening writer schema mismatch");
+ }
  const policyRead=db.prepare("SELECT activation_checkpoint FROM main.parser_reopening_writer_policy_v280 WHERE id=1");
  const policyInsert=db.prepare("INSERT INTO main.parser_reopening_writer_policy_v280(id,activation_checkpoint) VALUES(1,?)");
  function enforcePolicy(checkpointPin){
+  verifySchema();
   const policy=policyRead.get();
   if(policy){hex(policy.activation_checkpoint);if(checkpointPin===null)deny("persistent anchored reopening writer required");}
  }
@@ -88,6 +95,7 @@ function openInternal(path,strict){
    if(policyRead.get())deny("persistent reopening writer policy already active");
    const before=inspectTransaction(db);
    if(before.checkpointDigest!==pin)deny("reopening transaction checkpoint anchor mismatch");
+   verifySchema();
    if(policyInsert.run(pin).changes!==1)deny("reopening writer policy activation conflict");
    const after=inspectTransaction(db);
    if(after.persistentAnchoredWriterRequired!==true||after.activationCheckpointDigest!==pin||after.rowsChecked!==before.rowsChecked||after.consumedChallenges!==before.consumedChallenges||after.checkpointDigest===before.checkpointDigest)deny("reopening writer policy checkpoint transition mismatch");
