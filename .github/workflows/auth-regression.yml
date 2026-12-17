@@ -7,13 +7,15 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          # Root application files and tests only. Imported historical snapshots
-          # include filenames beyond the runner filesystem's component limit.
+          # Preserve root app + tests; include v181 module without checking out
+          # legacy paths that exceed filesystem component limits.
           sparse-checkout: |
             tests
+            security
       - uses: actions/setup-node@v4
         with:
           node-version: 24

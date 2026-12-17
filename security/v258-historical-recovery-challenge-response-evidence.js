@@ -1,0 +1,46 @@
+"use strict";
+const {createPublicKey,verify}=require("node:crypto");
+const registry=require("./v257-durable-recovery-archive-challenge-registry");
+const challenge=require("./v256-recovery-quarantine-archive-challenge");
+const custody=require("./v255-independent-recovery-quarantine-custody");
+const quarantine=require("./v253-recovery-checkpoint-quarantine");
+const DOMAIN="PALACO-INDUSTRIE/v258/historical-response-evidence/1";
+function deny(s){throw Error("DENY: "+s);}
+function auditResponses(file,policy,head,count,bundles,historical){
+ if(!Array.isArray(bundles)||bundles.length>1000)deny("invalid historical custody bundle count");
+ const map=new Map();
+ for(const b of structuredClone(bundles)){
+ const {p,attestors,attestorPin,chain,checkpointTip,custodians,custodianPin,receipts,artifacts,receiptTip}=b;
+ if(quarantine.policy(p)!==policy||map.has(receiptTip))deny("invalid or duplicate custody bundle");
+ custody.verifyCustody(p,attestors,attestorPin,chain,checkpointTip,custodians,custodianPin,receipts,artifacts,receiptTip);
+ map.set(receiptTip,{checkpointTip,custodianPin,artifacts,keys:new Map(custodians.map(k=>[k.id,createPublicKey(k.publicKeyPem)]))});
+ }
+ let checked=0,signatures=0,issued=0;const used=new Set();
+ const a=registry.audit(file,policy,head,count,events=>{
+ const sessions=new Map();
+ for(const e of events){
+ if(e.state==="ISSUED"){
+ const c=JSON.parse(e.evidence),b=map.get(c.receiptTip);
+ if(!b||c.checkpointTip!==b.checkpointTip||c.custodianPin!==b.custodianPin)deny("historical custody bundle missing or mismatched");
+ const m=b.artifacts[c.artifactSequence-1];
+ if(!m||m.digest!==c.artifactDigest||m.bytes!==c.artifactBytes)deny("historical artifact binding mismatch");
+ sessions.set(e.nonce,{c,b});used.add(c.receiptTip);issued++;
+ }else if(e.state==="VERIFIED"){
+ const s=sessions.get(e.nonce),proof=JSON.parse(e.evidence);
+ if(!s||!Array.isArray(proof)||proof.length!==2)deny("historical response evidence missing");
+ const seen=new Set();
+ for(const r of proof){
+ if(!r||Object.keys(r).sort().join(",")!=="custodianId,signature"||!s.b.keys.has(r.custodianId)||seen.has(r.custodianId)||typeof r.signature!=="string"||!/^[A-Za-z0-9+/]{86}==$/.test(r.signature))deny("invalid historical response signer");
+ const sig=Buffer.from(r.signature,"base64");
+ if(sig.length!==64||sig.toString("base64")!==r.signature||!verify(null,challenge.responsePayload(s.c,r.custodianId),s.b.keys.get(r.custodianId),sig))deny("historical response signature mismatch");
+ seen.add(r.custodianId);signatures++;
+ }
+ checked++;
+ }
+ }
+ if(historical!==undefined){if(typeof historical!=="function")deny("invalid historical audit");historical(Object.freeze([registry.genesis(policy),...events.map(e=>e.digest)]));}
+ });
+ if(used.size!==map.size||checked!==a.counts.VERIFIED||issued!==a.total)deny("historical response coverage mismatch");
+ return Object.freeze({...a,historicalResponsesReverified:true,historicalResponseSignaturesChecked:signatures,historicalVerifiedChallengesChecked:checked,historicalCustodyBundlesChecked:used.size,historicalArtifactBytesReverified:false,historicalDeadlineIndependentlyVerified:false,authorization:"DENY",executionAllowed:false,releaseAllowed:false});
+}
+module.exports={DOMAIN,auditResponses};
